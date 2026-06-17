@@ -13,7 +13,11 @@ import {
 } from "../../agents/daily.js";
 import { chat } from "../../agents/llm/adapter.js";
 import { getCyclePosition } from "../../data/processors/cycleTracker.js";
-import { loadActivities, loadWellness } from "../../db/loaders.js";
+import {
+  loadActivities,
+  loadWellness,
+  loadActivityIntervals,
+} from "../../db/loaders.js";
 import { analyzeAllRecoveryPatterns } from "../../data/processors/recoveryPatterns.js";
 import { predictTomorrowReadiness } from "../../data/processors/readinessPrediction.js";
 import { detectAllComplianceFrictions } from "../../data/processors/complianceFriction.js";
@@ -696,20 +700,22 @@ analysis.get("/:athleteId/activity-analysis/:activityId", async (c) => {
     return c.json({ analysis: activity.post_workout_analysis });
   }
 
-  // Generate analysis
-  const [{ data: profile }, { data: prescribed }] = await Promise.all([
-    db
-      .from("athlete_profiles")
-      .select("cycle_start_date")
-      .eq("athlete_id", activity.athlete_id)
-      .single(),
-    db
-      .from("prescribed_workouts")
-      .select("sport, duration_min, intensity, rationale")
-      .eq("athlete_id", activity.athlete_id)
-      .eq("workout_date", activity.activity_date)
-      .single(),
-  ]);
+  // Generate analysis - include interval data if available
+  const [{ data: profile }, { data: prescribed }, intervals] =
+    await Promise.all([
+      db
+        .from("athlete_profiles")
+        .select("cycle_start_date")
+        .eq("athlete_id", activity.athlete_id)
+        .single(),
+      db
+        .from("prescribed_workouts")
+        .select("sport, duration_min, intensity, rationale")
+        .eq("athlete_id", activity.athlete_id)
+        .eq("workout_date", activity.activity_date)
+        .single(),
+      loadActivityIntervals(activityId),
+    ]);
 
   let cycleContext = "";
   if (profile?.cycle_start_date) {
@@ -725,22 +731,32 @@ analysis.get("/:athleteId/activity-analysis/:activityId", async (c) => {
     prescribedContext = `\nPrescribed: ${prescribed.sport} for ${prescribed.duration_min}min at ${prescribed.intensity} intensity. ${prescribed.rationale ?? ""}`;
   }
 
+  let intervalContext = "";
+  if (intervals.length > 0) {
+    const { formatIntervalsSummary } =
+      await import("../../data/intervals/processor.js");
+    const { normalizeSport } = await import("@intervals/shared/validators");
+    const sport = normalizeSport(activity.sport ?? "");
+    const summary = formatIntervalsSummary(intervals, sport);
+    intervalContext = `\n\nInterval Structure:\n${summary}`;
+  }
+
   const durMin = activity.duration_secs
     ? Math.round((activity.duration_secs as number) / 60)
     : null;
 
-  const prompt = `You are a sports coach analyzing a workout.${cycleContext}${prescribedContext}
+  const prompt = `You are a sports coach analyzing a workout.${cycleContext}${prescribedContext}${intervalContext}
 
 Completed: ${activity.sport} — ${durMin}min
 TSS: ${activity.tss ?? "—"} | IF: ${activity.intensity_factor ?? "—"}
 Avg HR: ${activity.avg_hr ?? "—"} bpm | RPE: ${activity.rpe ?? "—"}/10
 ${activity.athlete_comments ? `Notes: ${activity.athlete_comments}` : ""}
 
-Write 2-3 sentences analyzing: 1) alignment with plan/phase, 2) effort quality, 3) key takeaway.`;
+Write 2-3 sentences analyzing: 1) alignment with plan/phase, 2) effort quality, 3) key takeaway.${intervalContext ? " Reference the interval execution where relevant." : ""}`;
 
   const analysisText = await chat([{ role: "user", content: prompt }], {
     temperature: 0.4,
-    maxTokens: 200,
+    maxTokens: 250,
   });
 
   // Cache it

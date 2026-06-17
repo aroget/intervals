@@ -30,6 +30,7 @@ TOOLS — USE FOR DETAILS NOT ALREADY IN CONTEXT ABOVE:
 The week plan and recent activities are already injected above. Use tools only when you need data outside that window or more detail (e.g. older history, wellness HRV/sleep, specific analysis flags).
 - getWellnessWindow       → HRV, RHR, sleep score for any date range
 - getWorkoutHistory       → completed activities (older than 14 days or more detail)
+- getActivityIntervals    → detailed interval breakdown for a specific workout (pace, HR, cadence, power, vertical oscillation)
 - getDailyAnalyses        → past Recovery Agent outputs (readiness scores, flags)
 - getPrescribedWorkouts   → workouts beyond the 7-day window above
 - getCyclePosition        → current week in the 4-week training block

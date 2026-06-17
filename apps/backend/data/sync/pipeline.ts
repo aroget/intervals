@@ -8,9 +8,17 @@ import {
   fetchWellness,
   fetchActivities,
   fetchAthlete,
+  fetchActivityIntervals,
+  fetchActivityStreams,
   extractThresholds,
 } from "../intervals/client.js";
-import { toActivityRow, toWellnessRow } from "../intervals/mapper.js";
+import {
+  toActivityRow,
+  toWellnessRow,
+  toIntervalRow,
+} from "../intervals/mapper.js";
+import { enrichIntervalsWithStreams } from "../intervals/processor.js";
+import { normalizeSport } from "@intervals/shared/validators";
 
 function toIso(daysAgo: number): string {
   const d = new Date();
@@ -58,6 +66,119 @@ export async function syncActivities(daysBack = 1): Promise<void> {
 
   if (error) throw new Error(`activities upsert failed: ${error.message}`);
   console.log(`[sync] upserted ${rows.length} activities`);
+
+  // Fetch intervals for each synced activity
+  console.log(`[sync] fetching intervals for ${entries.length} activities...`);
+  let intervalsProcessed = 0;
+  let intervalsSkipped = 0;
+
+  for (const entry of entries) {
+    if (!entry.id) continue;
+
+    try {
+      const success = await syncActivityIntervals(entry.id, entry.type);
+      if (success) intervalsProcessed++;
+      else intervalsSkipped++;
+    } catch (err) {
+      console.error(`[sync] error syncing intervals for ${entry.id}:`, err);
+    }
+  }
+
+  console.log(
+    `[sync] intervals: ${intervalsProcessed} processed, ${intervalsSkipped} skipped`,
+  );
+}
+
+/**
+ * Sync intervals for a single activity.
+ * Returns true if intervals were fetched/stored, false if skipped.
+ */
+async function syncActivityIntervals(
+  intervalsId: string,
+  activityType: string,
+): Promise<boolean> {
+  const sport = normalizeSport(activityType);
+
+  // Check if already fetched
+  const { data: existing } = await db
+    .from("activity_intervals")
+    .select("id")
+    .eq("activity_id", intervalsId)
+    .limit(1);
+
+  // Use intervals_id from activities table to match
+  const { data: activity } = await db
+    .from("activities")
+    .select("id")
+    .eq("intervals_id", intervalsId)
+    .single();
+
+  if (!activity) {
+    console.log(`[sync] no activity found for intervals_id ${intervalsId}`);
+    return false;
+  }
+
+  // Check if already fetched using our internal activity_id
+  const { data: existingCheck } = await db
+    .from("activity_intervals")
+    .select("id")
+    .eq("activity_id", activity.id)
+    .limit(1);
+
+  if (existingCheck?.length) {
+    return false; // Already have intervals
+  }
+
+  try {
+    // Fetch intervals
+    const intervalsData = await fetchActivityIntervals(intervalsId);
+
+    if (!intervalsData.icu_intervals?.length) {
+      console.log(`[sync] no intervals for ${intervalsId}`);
+      return false;
+    }
+
+    // Fetch streams only for running
+    let streams = null;
+    if (sport === "run") {
+      try {
+        streams = await fetchActivityStreams(intervalsId);
+      } catch (err: any) {
+        if (!err.message?.includes("404")) {
+          console.warn(`[sync] streams fetch failed for ${intervalsId}:`, err.message);
+        }
+      }
+    }
+
+    // Process and enrich intervals
+    const enriched = enrichIntervalsWithStreams(
+      intervalsData.icu_intervals,
+      streams,
+      sport,
+    );
+
+    // Convert to DB rows
+    const intervalRows = enriched.map((interval) =>
+      toIntervalRow(interval, activity.id),
+    );
+
+    // Insert intervals
+    const { error } = await db.from("activity_intervals").insert(intervalRows);
+
+    if (error) {
+      console.error(`[sync] interval insert failed for ${intervalsId}:`, error.message);
+      return false;
+    }
+
+    console.log(`[sync] stored ${intervalRows.length} intervals for ${intervalsId}`);
+    return true;
+  } catch (err: any) {
+    if (err.message?.includes("404")) {
+      // Activity not analyzed yet by Intervals.icu
+      return false;
+    }
+    throw err;
+  }
 }
 
 export async function runSync(): Promise<void> {

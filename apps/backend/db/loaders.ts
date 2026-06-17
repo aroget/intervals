@@ -1,6 +1,11 @@
 import { db } from "./client.js";
 import type { Activity, AthleteProfile, WellnessLog } from "../types.js";
-import { fromActivityRow, fromWellnessRow } from "../data/intervals/mapper.js";
+import type { EnrichedInterval } from "../data/intervals/processor.js";
+import {
+  fromActivityRow,
+  fromWellnessRow,
+  fromIntervalRow,
+} from "../data/intervals/mapper.js";
 
 export async function loadProfile(athleteId: string): Promise<AthleteProfile> {
   const { data, error } = await db
@@ -72,4 +77,32 @@ export async function loadActivities(
     .gte("activity_date", since.toISOString().slice(0, 10))
     .order("activity_date", { ascending: true });
   return (data ?? []).map((r: any) => fromActivityRow(r));
+}
+
+/**
+ * Load intervals for a specific activity.
+ * Returns empty array if no intervals found.
+ */
+/**
+ * Load all intervals for an activity, ordered by start time.
+ * Returns empty array if no intervals found or on error (graceful fallback).
+ * 
+ * @param activityId - UUID of the activity
+ * @returns Array of enriched intervals with sport-specific metrics
+ */
+export async function loadActivityIntervals(
+  activityId: string,
+): Promise<EnrichedInterval[]> {
+  const { data, error } = await db
+    .from("activity_intervals")
+    .select("*")
+    .eq("activity_id", activityId)
+    .order("start_index", { ascending: true });
+  
+  if (error) {
+    console.error(`Failed to load intervals for ${activityId}:`, error.message);
+    return []; // Graceful fallback
+  }
+  
+  return (data ?? []).map((r: any) => fromIntervalRow(r));
 }

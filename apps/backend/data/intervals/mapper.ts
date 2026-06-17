@@ -4,6 +4,7 @@
  */
 import type { IntervalsActivity, IntervalsWellness } from "./client.js";
 import type { Activity, WellnessLog } from "../../types.js";
+import type { EnrichedInterval } from "./processor.js";
 import { normalizeSport } from "@intervals/shared/validators";
 
 /** Map Intervals.icu activity API response → database row (snake_case) */
@@ -102,5 +103,79 @@ export function fromWellnessRow(r: any): WellnessLog {
     sleepScore: r.sleep_score,
     sleepHours: r.sleep_hours,
     sleepQuality: r.sleep_quality,
+  };
+}
+
+/** Map EnrichedInterval → database row (snake_case) */
+export function toIntervalRow(interval: EnrichedInterval, activityId: string) {
+  return {
+    activity_id: activityId,
+    intervals_icu_id: interval.id,
+    start_index: interval.start_index,
+    end_index: interval.end_index,
+    start_time: interval.start_time,
+    end_time: interval.end_time,
+    moving_time: interval.moving_time,
+    elapsed_time: interval.elapsed_time,
+    interval_type: interval.type,
+    distance: interval.distance,
+    average_speed: interval.average_speed,
+    gap: interval.gap,
+    average_heartrate: interval.average_heartrate,
+    min_heartrate: interval.min_heartrate,
+    max_heartrate: interval.max_heartrate,
+    average_cadence: interval.average_cadence,
+    average_stride: interval.average_stride,
+    run_cadence: interval.RunCadence,
+    avg_vertical_oscillation: interval.avg_vertical_oscillation,
+    avg_ground_contact_time: interval.avg_ground_contact_time,
+    avg_vertical_ratio: interval.avg_vertical_ratio,
+    average_watts: interval.average_watts,
+    weighted_average_watts: interval.weighted_average_watts,
+    max_watts: interval.max_watts,
+    intensity: interval.intensity,
+    zone: interval.zone,
+    label: interval.label,
+    decoupling: interval.decoupling,
+  };
+}
+
+/** Map database row (snake_case) → EnrichedInterval (camelCase) */
+export function fromIntervalRow(r: any): EnrichedInterval {
+  return {
+    id: r.intervals_icu_id,
+    type: r.interval_type,
+    start_index: r.start_index,
+    end_index: r.end_index,
+    start_time: r.start_time ?? r.start_index, // Fallback to index if time not stored
+    end_time: r.end_time ?? r.end_index,
+    moving_time: r.moving_time,
+    elapsed_time: r.elapsed_time,
+    distance: r.distance,
+    average_speed: r.average_speed,
+    gap: r.gap ?? null,
+    average_heartrate: r.average_heartrate,
+    min_heartrate: r.min_heartrate ?? null,
+    max_heartrate: r.max_heartrate ?? null,
+    average_cadence: r.average_cadence,
+    min_cadence: null, // Not stored
+    max_cadence: null, // Not stored
+    average_watts: r.average_watts,
+    max_watts: r.max_watts ?? null,
+    weighted_average_watts: r.weighted_average_watts,
+    intensity: r.intensity,
+    zone: r.zone,
+    average_stride: r.average_stride,
+    RunCadence: r.run_cadence,
+    average_respiration: null, // Not stored
+    total_elevation_gain: null, // Not stored
+    average_gradient: null, // Not stored
+    average_temp: null, // Not stored
+    group_id: null, // Not stored
+    label: r.label ?? null,
+    avg_vertical_oscillation: r.avg_vertical_oscillation,
+    avg_ground_contact_time: r.avg_ground_contact_time,
+    avg_vertical_ratio: r.avg_vertical_ratio,
+    decoupling: r.decoupling,
   };
 }

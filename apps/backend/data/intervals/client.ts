@@ -170,6 +170,54 @@ export interface IntervalsActivity {
   icu_efficiency_factor: number | null; // custom metric: power_load / pace_load
 }
 
+export interface IntervalsActivityInterval {
+  id: number;
+  type: string; // "WORK" | "RECOVERY"
+  start_index: number;
+  end_index: number;
+  start_time: number;
+  end_time: number;
+  moving_time: number;
+  elapsed_time: number;
+  distance: number | null;
+  average_speed: number | null;
+  gap: number | null;
+  average_heartrate: number | null;
+  min_heartrate: number | null;
+  max_heartrate: number | null;
+  average_cadence: number | null;
+  min_cadence: number | null;
+  max_cadence: number | null;
+  average_watts: number | null;
+  max_watts: number | null;
+  weighted_average_watts: number | null;
+  intensity: number | null;
+  zone: number | null;
+  average_stride: number | null;
+  RunCadence: number | null;
+  average_respiration: number | null;
+  total_elevation_gain: number | null;
+  average_gradient: number | null;
+  average_temp: number | null;
+  group_id: string | null;
+  label: string | null;
+}
+
+export interface IntervalsActivityIntervals {
+  id: string; // activity ID
+  analyzed: string; // ISO timestamp
+  icu_intervals: IntervalsActivityInterval[];
+  icu_groups?: unknown[]; // Not using groups for now
+}
+
+export interface IntervalsActivityStream {
+  type: string;
+  name: string | null;
+  data: number[];
+}
+
+export type IntervalsActivityStreams = IntervalsActivityStream[];
+
 /** Fetch wellness entries for a date range (inclusive) */
 export async function fetchWellness(
   oldest: string,
@@ -192,10 +240,35 @@ export async function fetchActivities(
   );
 }
 
+/** Fetch a single activity by ID */
+export async function fetchActivity(
+  activityId: string,
+): Promise<IntervalsActivity> {
+  return request<IntervalsActivity>(`/activity/${activityId}`);
+}
+
 /** Fetch a single athlete record */
 export async function fetchAthlete(): Promise<Record<string, unknown>> {
   const { athleteId } = getCredentials();
   return request<Record<string, unknown>>(`/athlete/${athleteId}`);
+}
+
+/** Fetch intervals for a specific activity */
+export async function fetchActivityIntervals(
+  activityId: string,
+): Promise<IntervalsActivityIntervals> {
+  return request<IntervalsActivityIntervals>(
+    `/activity/${activityId}/intervals`,
+  );
+}
+
+/** Fetch streams (time-series data) for a specific activity */
+export async function fetchActivityStreams(
+  activityId: string,
+): Promise<IntervalsActivityStreams> {
+  return request<IntervalsActivityStreams>(
+    `/activity/${activityId}/streams-ext`,
+  );
 }
 
 /** Extract training thresholds and physical stats from an Intervals.icu athlete record */

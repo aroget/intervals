@@ -7,6 +7,7 @@ import {
 import { buildChatSystemPrompt } from "./prompt.js";
 import { getWellnessWindow } from "../tools/getWellnessWindow.js";
 import { getWorkoutHistory } from "../tools/getWorkoutHistory.js";
+import { getActivityIntervals } from "../tools/getActivityIntervals.js";
 import { getAthleteProfile } from "../tools/getAthleteProfile.js";
 import { searchMemory } from "../tools/searchMemory.js";
 import { getCyclePosition_tool } from "../tools/getCyclePosition.js";
@@ -273,6 +274,7 @@ export async function runChatAgent(params: {
   const tools = [
     bindAthleteId(getWellnessWindow, athleteId),
     bindAthleteId(getWorkoutHistory, athleteId),
+    bindAthleteId(getActivityIntervals, athleteId),
     bindAthleteId(getAthleteProfile, athleteId),
     bindAthleteId(searchMemory, athleteId),
     bindAthleteId(getCyclePosition_tool, athleteId),
@@ -367,6 +369,7 @@ export async function runChatAgentStreaming(
   const tools = [
     bindAthleteId(getWellnessWindow, athleteId),
     bindAthleteId(getWorkoutHistory, athleteId),
+    bindAthleteId(getActivityIntervals, athleteId),
     bindAthleteId(getAthleteProfile, athleteId),
     bindAthleteId(searchMemory, athleteId),
     bindAthleteId(getCyclePosition_tool, athleteId),
