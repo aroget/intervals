@@ -224,7 +224,8 @@ export function extractThresholds(athlete: Record<string, any>): {
   const maxHrCycling = cycling?.max_hr ?? null;
   const maxHrRunning = running?.max_hr ?? null;
   // weight in kg from athlete root (Intervals.icu stores in kg)
-  const weightKg = typeof athlete.weight === "number" ? athlete.weight : null;
+  const weightKg =
+    typeof athlete.icu_weight === "number" ? athlete.icu_weight : null;
 
   return {
     ftp,

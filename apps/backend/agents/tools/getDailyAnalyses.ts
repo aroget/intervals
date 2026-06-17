@@ -5,6 +5,9 @@ interface AnalysisSummary {
   analysisDate: string;
   readinessScore: number;
   hrvTrend: string | null;
+  trainingQualityScore: number | null;
+  trainingQualityLabel: string | null;
+  trainingQualityTrend: string | null;
   readiness: string;
   summary: string;
   flags: string[];
@@ -17,7 +20,7 @@ export const getDailyAnalyses: AgentTool<
 > = {
   name: "getDailyAnalyses",
   description:
-    "Fetch past daily recovery analyses produced by the Recovery Agent. Returns readiness scores, HRV trends, flags, and recommendations. Use this to discuss trends in recovery over time.",
+    "Fetch past daily recovery analyses produced by the Recovery Agent. Returns readiness scores, HRV trends, Training Quality Score (TQS/TQ Score), flags, and recommendations. Use this to discuss trends in recovery and training quality over time.",
   parametersJsonSchema: {
     type: "object",
     properties: {
@@ -35,7 +38,7 @@ export const getDailyAnalyses: AgentTool<
 
     const { data, error } = await db
       .from("daily_analyses")
-      .select("analysis_date, readiness_score, hrv_trend, agent_output")
+      .select("analysis_date, readiness_score, hrv_trend, training_quality, agent_output")
       .eq("athlete_id", athleteId)
       .gte("analysis_date", since.toISOString().slice(0, 10))
       .order("analysis_date", { ascending: false });
@@ -44,10 +47,14 @@ export const getDailyAnalyses: AgentTool<
 
     return ((data ?? []) as Record<string, unknown>[]).map((row) => {
       const out = (row.agent_output as Record<string, unknown>) ?? {};
+      const tq = row.training_quality as { score?: number; label?: string; trend?: string } | null;
       return {
         analysisDate: row.analysis_date as string,
         readinessScore: row.readiness_score as number,
         hrvTrend: row.hrv_trend as string | null,
+        trainingQualityScore: tq?.score ?? null,
+        trainingQualityLabel: tq?.label ?? null,
+        trainingQualityTrend: tq?.trend ?? null,
         readiness: (out.readiness as string) ?? "unknown",
         summary: (out.summary as string) ?? "",
         flags: (out.flags as string[]) ?? [],
