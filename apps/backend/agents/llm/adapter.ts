@@ -13,6 +13,7 @@
  *   LLM_API_KEY   - API key (required for hosted providers)
  *   LLM_MODEL     - Model name (default: gpt-4o-mini)
  *   LLM_EMBED_MODEL - Embedding model (default: text-embedding-3-small)
+ *   LLM_VISION_MODEL - Vision-capable model for image attachments (default: openai/gpt-5-mini)
  */
 
 import OpenAI from "openai";
@@ -42,6 +43,10 @@ function getEmbedModel(): string {
   return process.env.LLM_EMBED_MODEL ?? "text-embedding-3-small";
 }
 
+export function getVisionModel(): string {
+  return process.env.LLM_VISION_MODEL ?? "openai/gpt-5-mini";
+}
+
 /**
  * Single-turn chat. Returns the assistant text response.
  */
@@ -51,7 +56,7 @@ export async function chat(
 ): Promise<string> {
   const client = createClient();
   const response = await client.chat.completions.create({
-    model: getModel(),
+    model: options.model ?? getModel(),
     messages,
     temperature: options.temperature ?? 0.3,
     max_tokens: options.maxTokens,
@@ -128,7 +133,7 @@ export async function runWithTools(
     let response;
     try {
       response = await client.chat.completions.create({
-        model: getModel(),
+        model: options.model ?? getModel(),
         messages: history,
         tools: openaiTools,
         tool_choice: "auto",
@@ -223,9 +228,10 @@ const TOOL_LABELS: Record<string, string> = {
   getCyclePosition: "Checking your training cycle…",
   getAthleteProfile: "Loading your athlete profile…",
   searchMemory: "Searching training memory…",
-  swapWorkouts: "Swapping workouts…",
-  regenerateWorkout: "Regenerating workout…",
-  replanWeek: "Replanning the week…",
+  saveMemory: "Remembering that…",
+  regenerateWorkout: "Preparing your new workout…",
+  confirmAction: "Applying that change…",
+  getActivitiesInRange: "Pulling up that training period…",
 };
 
 export async function runWithToolsStreaming(
@@ -250,7 +256,7 @@ export async function runWithToolsStreaming(
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const response = await client.chat.completions.create({
-      model: getModel(),
+      model: options.model ?? getModel(),
       messages: history,
       tools: openaiTools,
       tool_choice: "auto",
@@ -341,7 +347,7 @@ export async function runWithToolsStreaming(
 
   try {
     const stream = await client.chat.completions.create({
-      model: getModel(),
+      model: options.model ?? getModel(),
       messages: history,
       // No tools parameter at all - forces text generation
       temperature: options.temperature ?? 0.3,

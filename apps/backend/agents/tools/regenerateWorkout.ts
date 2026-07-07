@@ -2,38 +2,27 @@ import { db } from "../../db/client.js";
 import { loadProfile, loadWellness, loadActivities } from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
 import { runCoachAgent } from "../coach/agent.js";
+import { createPendingAction } from "./pendingActions.js";
 import type { AgentTool } from "../llm/types.js";
 
 /**
- * Regenerates the prescribed workout for a specific date using the coach agent,
+ * Applies a regenerated workout for a specific date using the coach agent,
  * incorporating the athlete's instructions (change sport, duration, intensity, etc.).
  * Replaces the existing prescription for that date in the DB.
+ *
+ * Called only from confirmAction, after the athlete has explicitly confirmed
+ * the proposal returned by the `regenerateWorkout` tool below.
  */
-export const regenerateWorkout: AgentTool<
-  { athleteId: string; date: string; notes: string },
-  string
-> = {
-  name: "regenerateWorkout",
-  description:
-    "Regenerate the prescribed workout for a specific day, incorporating the athlete's instructions. Use when the athlete wants to change the sport, duration, intensity, or overall nature of a planned session. Provide the date in YYYY-MM-DD format and clear notes describing what they want.",
-  parametersJsonSchema: {
-    type: "object",
-    properties: {
-      athleteId: { type: "string" },
-      date: {
-        type: "string",
-        description: "The date to regenerate (YYYY-MM-DD)",
-      },
-      notes: {
-        type: "string",
-        description:
-          "The athlete's instructions, e.g. 'make it a bike ride instead of a run, keep it easy' or 'I can only do 30 minutes today'",
-      },
-    },
-    required: ["athleteId", "date", "notes"],
-  },
-  async execute({ athleteId, date, notes }) {
-    // Load profile, wellness, activities in parallel
+export async function applyRegenerateWorkout({
+  athleteId,
+  date,
+  notes,
+}: {
+  athleteId: string;
+  date: string;
+  notes: string;
+}): Promise<string> {
+  // Load profile, wellness, activities in parallel
     const [profile, logs, activities, weekContextResult] = await Promise.all([
       loadProfile(athleteId),
       loadWellness(athleteId, 60, date),
@@ -125,12 +114,53 @@ export const regenerateWorkout: AgentTool<
       agent_output: workout,
     });
 
-    return (
-      `Updated ${date}: ${workout.durationMin} min ${workout.sport} (${workout.intensity}).\n` +
-      `${workout.rationale ?? ""}\n` +
-      (workout.workoutStructure
-        ? `\nWorkout structure:\n${workout.workoutStructure}`
-        : "")
-    ).trim();
+  return (
+    `Updated ${date}: ${workout.durationMin} min ${workout.sport} (${workout.intensity}).\n` +
+    `${workout.rationale ?? ""}\n` +
+    (workout.workoutStructure
+      ? `\nWorkout structure:\n${workout.workoutStructure}`
+      : "")
+  ).trim();
+}
+
+/**
+ * Proposes regenerating the prescribed workout for a specific day, incorporating
+ * the athlete's instructions. Does NOT apply the change — it registers a pending
+ * action and returns a description for the athlete to confirm. Only after the
+ * athlete explicitly agrees in a later message should `confirmAction` be called
+ * with the returned actionId, which applies it via `applyRegenerateWorkout`.
+ */
+export const regenerateWorkout: AgentTool<
+  { athleteId: string; date: string; notes: string },
+  { status: string; actionId: string; description: string }
+> = {
+  name: "regenerateWorkout",
+  description:
+    "Propose regenerating the prescribed workout for a specific day, incorporating the athlete's instructions. Use when the athlete wants to change the sport, duration, intensity, or overall nature of a planned session. This only PROPOSES the change and returns an actionId — it does not apply anything. Describe the proposal to the athlete and call confirmAction with that actionId only after they explicitly agree in a later message.",
+  parametersJsonSchema: {
+    type: "object",
+    properties: {
+      athleteId: { type: "string" },
+      date: {
+        type: "string",
+        description: "The date to regenerate (YYYY-MM-DD)",
+      },
+      notes: {
+        type: "string",
+        description:
+          "The athlete's instructions, e.g. 'make it a bike ride instead of a run, keep it easy' or 'I can only do 30 minutes today'",
+      },
+    },
+    required: ["athleteId", "date", "notes"],
+  },
+  async execute({ athleteId, date, notes }) {
+    const description = `Regenerate ${date}'s workout: "${notes}"`;
+    const actionId = await createPendingAction({
+      athleteId,
+      actionType: "regenerateWorkout",
+      payload: { date, notes },
+      description,
+    });
+    return { status: "pending_confirmation", actionId, description };
   },
 };

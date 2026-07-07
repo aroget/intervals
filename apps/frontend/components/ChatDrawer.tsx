@@ -10,7 +10,18 @@ import { useChatDrawer } from "@/components/ChatContext";
 interface Message {
   role: "user" | "assistant";
   content: string;
+  attachmentName?: string;
+  actionItems?: string[];
 }
+
+interface Attachment {
+  type: "image" | "csv";
+  name: string;
+  data: string; // data URL for image, raw text for csv
+}
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_CSV_BYTES = 500 * 1024;
 
 const SUGGESTED = [
   "What did I do last week?",
@@ -27,8 +38,10 @@ export function ChatDrawer() {
   const [loading, setLoading] = useState(false);
   const [statusTexts, setStatusTexts] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -71,12 +84,58 @@ export function ChatDrawer() {
     return data.threadId;
   }
 
-  async function send() {
-    if (!input.trim() || loading) return;
-    const userMessage = input.trim();
-    setInput("");
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    const isCsv =
+      file.type === "text/csv" || file.name.toLowerCase().endsWith(".csv");
+    const isImage = file.type.startsWith("image/");
+
+    if (!isCsv && !isImage) {
+      setError("Only images and CSV files are supported.");
+      return;
+    }
+    if (isImage && file.size > MAX_IMAGE_BYTES) {
+      setError("Image is too large (max 5MB).");
+      return;
+    }
+    if (isCsv && file.size > MAX_CSV_BYTES) {
+      setError("CSV is too large (max 500KB).");
+      return;
+    }
+
     setError(null);
-    setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
+    const reader = new FileReader();
+    reader.onload = () => {
+      setAttachment({
+        type: isImage ? "image" : "csv",
+        name: file.name,
+        data: reader.result as string,
+      });
+    };
+    reader.onerror = () => setError("Could not read the selected file.");
+    if (isImage) reader.readAsDataURL(file);
+    else reader.readAsText(file);
+  }
+
+  async function send(overrideMessage?: string) {
+    const messageText = (overrideMessage ?? input).trim();
+    if ((!messageText && !attachment) || loading) return;
+    const userMessage = messageText;
+    const outgoingAttachment = attachment;
+    setInput("");
+    setAttachment(null);
+    setError(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "user",
+        content: userMessage,
+        attachmentName: outgoingAttachment?.name,
+      },
+    ]);
     setLoading(true);
 
     // Add an empty assistant message that we'll fill in as chunks arrive
@@ -88,7 +147,10 @@ export function ChatDrawer() {
       const res = await fetch(`${API_URL}/chat/threads/${tid}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: userMessage }),
+        body: JSON.stringify({
+          message: userMessage,
+          attachment: outgoingAttachment ?? undefined,
+        }),
       });
       if (!res.ok) throw new Error(`Request failed (${res.status})`);
       if (!res.body) throw new Error("No response body");
@@ -112,12 +174,14 @@ export function ChatDrawer() {
               type: string;
               text?: string;
               message?: string;
+              items?: string[];
             };
             if (event.type === "chunk" && event.text) {
               setStatusTexts([]);
               setMessages((prev) => {
                 const updated = [...prev];
                 updated[updated.length - 1] = {
+                  ...updated[updated.length - 1],
                   role: "assistant",
                   content: updated[updated.length - 1].content + event.text!,
                 };
@@ -125,6 +189,15 @@ export function ChatDrawer() {
               });
             } else if (event.type === "status" && event.text) {
               setStatusTexts((prev) => [...prev, event.text!]);
+            } else if (event.type === "action_items" && event.items?.length) {
+              setMessages((prev) => {
+                const updated = [...prev];
+                updated[updated.length - 1] = {
+                  ...updated[updated.length - 1],
+                  actionItems: event.items,
+                };
+                return updated;
+              });
             } else if (event.type === "error") {
               throw new Error(event.message ?? "Agent error");
             }
@@ -139,6 +212,7 @@ export function ChatDrawer() {
       // Remove both the user message and the empty assistant message
       setMessages((prev) => prev.slice(0, -2));
       setInput(userMessage);
+      setAttachment(outgoingAttachment);
     } finally {
       setLoading(false);
       setStatusTexts([]);
@@ -194,6 +268,12 @@ export function ChatDrawer() {
             >
               {m.role === "user" ? (
                 <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-orange px-4 py-3 text-sm font-semibold text-white leading-relaxed">
+                  {m.attachmentName && (
+                    <div className="mb-1 flex items-center gap-1 text-xs font-medium text-white/80">
+                      <span>📎</span>
+                      <span>{m.attachmentName}</span>
+                    </div>
+                  )}
                   {m.content}
                 </div>
               ) : (
@@ -211,6 +291,24 @@ export function ChatDrawer() {
                       <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:150ms]" />
                       <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:300ms]" />
                     </span>
+                  )}
+                  {m.actionItems && m.actionItems.length > 0 && (
+                    <div className="mt-3 pt-3 border-t border-border flex flex-col gap-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted/70">
+                        Follow up
+                      </span>
+                      {m.actionItems.map((item, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          disabled={loading}
+                          onClick={() => send(item)}
+                          className="text-left text-xs font-medium text-teal hover:text-teal/80 hover:underline disabled:opacity-50"
+                        >
+                          → {item}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               )}
@@ -238,6 +336,20 @@ export function ChatDrawer() {
 
         {/* Input */}
         <div className="shrink-0 px-4 py-3 border-t border-border bg-bg-card">
+          {attachment && (
+            <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-text w-fit">
+              <span>📎</span>
+              <span className="truncate max-w-[240px]">{attachment.name}</span>
+              <button
+                type="button"
+                onClick={() => setAttachment(null)}
+                className="text-muted hover:text-text"
+                aria-label="Remove attachment"
+              >
+                ×
+              </button>
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -260,6 +372,30 @@ export function ChatDrawer() {
                 />
               </svg>
             </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.csv,text/csv"
+              onChange={handleFileSelect}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading}
+              className="w-9 h-9 flex items-center justify-center rounded-xl border border-border text-muted hover:text-text hover:bg-border/40 transition-colors shrink-0 disabled:opacity-50"
+              aria-label="Attach a file"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
             <textarea
               ref={inputRef}
               rows={1}
@@ -277,7 +413,7 @@ export function ChatDrawer() {
             />
             <button
               type="submit"
-              disabled={!input.trim() || loading}
+              disabled={(!input.trim() && !attachment) || loading}
               className="rounded-xl bg-orange hover:bg-peach disabled:opacity-40 px-5 py-2 text-sm font-semibold text-white transition-colors"
             >
               Send

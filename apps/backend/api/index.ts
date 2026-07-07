@@ -15,7 +15,7 @@ const app = new Hono();
 app.use(
   "/*",
   cors({
-    origin: process.env.FRONT_END_URL?.split(","),
+    origin: process.env.FRONT_END_URL?.split(",") ?? "*",
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   }),
 );

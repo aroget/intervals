@@ -1,13 +1,19 @@
 import type {
+  ChatCompletionContentPart,
   ChatCompletionMessageParam,
   ChatCompletionTool,
 } from "openai/resources";
 
 export type Message = ChatCompletionMessageParam;
 
+/** Content of a user message: plain text or multimodal parts (e.g. image_url). */
+export type UserContent = string | ChatCompletionContentPart[];
+
 export interface ChatOptions {
   temperature?: number;
   maxTokens?: number;
+  /** Overrides the LLM_MODEL env default for this call (e.g. routing to a vision-capable model). */
+  model?: string;
 }
 
 export interface StructuredOptions extends ChatOptions {}

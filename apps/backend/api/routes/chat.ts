@@ -7,7 +7,32 @@ import { db } from "../../db/client.js";
 const chat = new Hono();
 
 const StartThreadSchema = z.object({ athleteId: z.string() });
-const MessageSchema = z.object({ message: z.string().min(1).max(4000) });
+
+const MAX_CSV_CHARS = 100_000;
+const MAX_IMAGE_DATA_CHARS = 7_000_000; // ~5MB raw file as base64
+
+const AttachmentSchema = z
+  .object({
+    type: z.enum(["image", "csv"]),
+    name: z.string().max(255),
+    data: z.string(), // data URL for image, raw text for csv
+  })
+  .refine(
+    (a) =>
+      a.type === "csv"
+        ? a.data.length <= MAX_CSV_CHARS
+        : a.data.length <= MAX_IMAGE_DATA_CHARS,
+    { message: "Attachment too large" },
+  );
+
+const MessageSchema = z
+  .object({
+    message: z.string().max(4000),
+    attachment: AttachmentSchema.optional(),
+  })
+  .refine((v) => v.message.trim().length > 0 || v.attachment, {
+    message: "message or attachment required",
+  });
 
 /** POST /chat/threads — create a new conversation thread */
 chat.post("/threads", async (c) => {
@@ -53,6 +78,7 @@ chat.post("/threads/:threadId/messages", async (c) => {
           coachingNotes: (profile?.coaching_notes as string | null) ?? null,
           threadId,
           userMessage: body.message,
+          attachment: body.attachment,
         },
         async (chunk) => {
           await stream.writeSSE({
@@ -62,6 +88,11 @@ chat.post("/threads/:threadId/messages", async (c) => {
         async (text) => {
           await stream.writeSSE({
             data: JSON.stringify({ type: "status", text }),
+          });
+        },
+        async (items) => {
+          await stream.writeSSE({
+            data: JSON.stringify({ type: "action_items", items }),
           });
         },
       );

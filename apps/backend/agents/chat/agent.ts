@@ -3,25 +3,89 @@ import {
   runWithToolsStreaming,
   embed,
   chat,
+  getVisionModel,
 } from "../llm/adapter.js";
 import { buildChatSystemPrompt } from "./prompt.js";
+import { extractActionItems, createActionItemsChunkFilter } from "./actionItems.js";
 import { getWellnessWindow } from "../tools/getWellnessWindow.js";
 import { getWorkoutHistory } from "../tools/getWorkoutHistory.js";
 import { getActivityIntervals } from "../tools/getActivityIntervals.js";
+import { getActivitiesInRange } from "../tools/getActivitiesInRange.js";
 import { getAthleteProfile } from "../tools/getAthleteProfile.js";
 import { searchMemory } from "../tools/searchMemory.js";
+import { saveMemory } from "../tools/saveMemory.js";
 import { getCyclePosition_tool } from "../tools/getCyclePosition.js";
 import { getDailyAnalyses } from "../tools/getDailyAnalyses.js";
 import { getPrescribedWorkouts } from "../tools/getPrescribedWorkouts.js";
 import { regenerateWorkout } from "../tools/regenerateWorkout.js";
+import { makeConfirmAction } from "../tools/confirmAction.js";
 import { getRecoveryPatterns } from "../tools/getRecoveryPatterns.js";
 import { getReadinessPrediction } from "../tools/getReadinessPrediction.js";
 import { getComplianceFrictions } from "../tools/getComplianceFrictions.js";
 import { db } from "../../db/client.js";
-import type { AgentTool, Message } from "../llm/types.js";
+import type { AgentTool, Message, UserContent } from "../llm/types.js";
 
 /** How many messages in a thread before we summarize and store it. */
 const SUMMARIZE_THRESHOLD = 20;
+
+export interface ChatAttachment {
+  type: "image" | "csv";
+  name: string;
+  data: string; // data URL for image, raw text for csv
+}
+
+/**
+ * Describes an image via the vision-capable model and returns plain text.
+ * Keeping this as a separate, isolated call means the image never enters
+ * the main tool-calling loop as multimodal content — the primary model
+ * (LLM_MODEL) always produces the final reply, so formatting/reasoning stay
+ * consistent regardless of whether the athlete attached an image.
+ */
+async function describeImage(
+  userMessage: string,
+  attachment: ChatAttachment,
+): Promise<string> {
+  return chat(
+    [
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: `Describe this image factually and in detail, focusing on anything relevant to endurance training or coaching (workout screenshots, metrics, injuries, terrain, gear, food, etc). Do not give opinions or advice. Athlete's message for context: "${userMessage || "(none)"}"`,
+          },
+          { type: "image_url", image_url: { url: attachment.data } },
+        ],
+      },
+    ],
+    { model: getVisionModel(), temperature: 0.2 },
+  );
+}
+
+/**
+ * Builds the outgoing user message content and the sanitized text persisted
+ * to chat history. Attachments are ephemeral — the raw dump/base64 is used
+ * for this one call only; history keeps a lightweight marker instead.
+ */
+async function buildUserContent(
+  userMessage: string,
+  attachment?: ChatAttachment,
+): Promise<{ content: UserContent; persistedText: string }> {
+  if (!attachment) {
+    return { content: userMessage, persistedText: userMessage };
+  }
+
+  const persistedText = `${userMessage}\n[Attached ${attachment.type}: ${attachment.name}]`;
+
+  if (attachment.type === "csv") {
+    const content = `${userMessage}\n\nAttached file: ${attachment.name}\n\`\`\`csv\n${attachment.data}\n\`\`\``;
+    return { content, persistedText };
+  }
+
+  const description = await describeImage(userMessage, attachment);
+  const content = `${userMessage}\n\nAttached image (${attachment.name}) — description: ${description}`;
+  return { content, persistedText };
+}
 
 /**
  * Fetches recent cross-session context to inject into the system prompt:
@@ -228,6 +292,7 @@ export async function runChatAgent(params: {
   coachingNotes?: string | null;
   threadId: string;
   userMessage: string;
+  attachment?: ChatAttachment;
 }): Promise<string> {
   const {
     athleteId,
@@ -236,7 +301,9 @@ export async function runChatAgent(params: {
     coachingNotes,
     threadId,
     userMessage,
+    attachment,
   } = params;
+  const turnStartedAt = new Date();
 
   // Load current thread history + cross-session context + schedule context in parallel
   const [{ data: history }, crossSessionContext, scheduleContext] =
@@ -268,29 +335,38 @@ export async function runChatAgent(params: {
       role: m.role as "user" | "assistant",
       content: m.content,
     })),
-    { role: "user", content: userMessage },
   ];
+
+  const { content: userContent, persistedText } = await buildUserContent(
+    userMessage,
+    attachment,
+  );
+  messages.push({ role: "user", content: userContent });
 
   const tools = [
     bindAthleteId(getWellnessWindow, athleteId),
     bindAthleteId(getWorkoutHistory, athleteId),
     bindAthleteId(getActivityIntervals, athleteId),
+    bindAthleteId(getActivitiesInRange, athleteId),
     bindAthleteId(getAthleteProfile, athleteId),
     bindAthleteId(searchMemory, athleteId),
+    bindAthleteId(saveMemory, athleteId),
     bindAthleteId(getCyclePosition_tool, athleteId),
     bindAthleteId(getDailyAnalyses, athleteId),
     bindAthleteId(getPrescribedWorkouts, athleteId),
     bindAthleteId(regenerateWorkout, athleteId),
+    bindAthleteId(makeConfirmAction(turnStartedAt), athleteId),
     bindAthleteId(getRecoveryPatterns, athleteId),
     bindAthleteId(getReadinessPrediction, athleteId),
     bindAthleteId(getComplianceFrictions, athleteId),
   ] as AgentTool[];
 
-  const reply = await runWithTools(messages, tools, { temperature: 0.6 });
+  const rawReply = await runWithTools(messages, tools, { temperature: 0.6 });
+  const { cleanText: reply } = extractActionItems(rawReply);
 
   // Persist both turns
   await db.from("chat_messages").insert([
-    { thread_id: threadId, role: "user", content: userMessage },
+    { thread_id: threadId, role: "user", content: persistedText },
     { thread_id: threadId, role: "assistant", content: reply },
   ]);
 
@@ -321,9 +397,11 @@ export async function runChatAgentStreaming(
     coachingNotes?: string | null;
     threadId: string;
     userMessage: string;
+    attachment?: ChatAttachment;
   },
   onChunk: (text: string) => void,
   onStatus: (text: string) => void = () => {},
+  onActionItems: (items: string[]) => void = () => {},
 ): Promise<string> {
   const {
     athleteId,
@@ -332,7 +410,9 @@ export async function runChatAgentStreaming(
     coachingNotes,
     threadId,
     userMessage,
+    attachment,
   } = params;
+  const turnStartedAt = new Date();
 
   const [{ data: history }, crossSessionContext, scheduleContext] =
     await Promise.all([
@@ -363,36 +443,55 @@ export async function runChatAgentStreaming(
       role: m.role as "user" | "assistant",
       content: m.content,
     })),
-    { role: "user", content: userMessage },
   ];
+
+  const { content: userContent, persistedText } = await buildUserContent(
+    userMessage,
+    attachment,
+  );
+  messages.push({ role: "user", content: userContent });
 
   const tools = [
     bindAthleteId(getWellnessWindow, athleteId),
     bindAthleteId(getWorkoutHistory, athleteId),
     bindAthleteId(getActivityIntervals, athleteId),
+    bindAthleteId(getActivitiesInRange, athleteId),
     bindAthleteId(getAthleteProfile, athleteId),
     bindAthleteId(searchMemory, athleteId),
+    bindAthleteId(saveMemory, athleteId),
     bindAthleteId(getCyclePosition_tool, athleteId),
     bindAthleteId(getDailyAnalyses, athleteId),
     bindAthleteId(getPrescribedWorkouts, athleteId),
     bindAthleteId(regenerateWorkout, athleteId),
+    bindAthleteId(makeConfirmAction(turnStartedAt), athleteId),
     bindAthleteId(getRecoveryPatterns, athleteId),
     bindAthleteId(getReadinessPrediction, athleteId),
     bindAthleteId(getComplianceFrictions, athleteId),
   ] as AgentTool[];
 
-  const reply = await runWithToolsStreaming(
+  // The adapter may deliver the final generation as one atomic chunk (the
+  // common path) or as real token-by-token deltas (its MAX_TOOL_ROUNDS
+  // fallback path) — this filter handles both, holding back anything that
+  // might be the start of a trailing ACTION_ITEMS block until it's either
+  // confirmed (and suppressed entirely) or the stream ends without it.
+  const chunkFilter = createActionItemsChunkFilter(onChunk);
+
+  const rawReply = await runWithToolsStreaming(
     messages,
     tools,
-    onChunk,
+    chunkFilter.push,
     onStatus,
     {
       temperature: 0.6,
     },
   );
+  chunkFilter.flushRemainder();
+
+  const { cleanText: reply, items } = extractActionItems(rawReply);
+  if (items.length) onActionItems(items);
 
   await db.from("chat_messages").insert([
-    { thread_id: threadId, role: "user", content: userMessage },
+    { thread_id: threadId, role: "user", content: persistedText },
     { thread_id: threadId, role: "assistant", content: reply },
   ]);
 
