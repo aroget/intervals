@@ -180,12 +180,10 @@ workoutStructure STRICT FORMAT RULES:
 3. Intervals: "[N]x" on its own line, then indented "- [Time] [Intensity]" lines below
 4. DO NOT use descriptive text like "warm-up", "steady", "easy run", "cool-down"
 5. DO NOT use pace units like "/km" or "/mi" — just the intensity value
-6. Intensity formats:
-   - Run easy/recovery: "60-70% LTHR" (heart rate percentage)
-   - Run hard intervals: "95-100% Pace" (pace percentage, calculated from threshold)
-   - Bike easy/recovery: "65-75% HR" (heart rate percentage)
-   - Bike hard intervals: "105-110% FTP" or "200-220W" (power)
-7. NEVER mix intensity types in one workout (all Pace OR all HR, never both)
+6. Intensity formats — chosen for the WORKOUT AS A WHOLE, not per segment:
+   - Easy/recovery session (entire session, including warm-up and cool-down): "60-70% LTHR" (run) or "65-75% HR" (bike) — heart rate for every segment.
+   - Hard/interval session (entire session, including its warm-up, cool-down, and recovery between intervals): "95-100% Pace" (run — always a percentage of the athlete's THRESHOLD PACE from their profile, never a generic/absolute pace) or "105-110% FTP"/"200-220W" (bike) — pace or power for every segment. Do NOT switch the warm-up/cool-down/recovery segments of a hard session to HR — they stay in pace/power like the rest of that workout.
+7. NEVER mix intensity types within one workout — every single segment (warm-up, main set, recovery between intervals, cool-down) uses the SAME metric type. A session is either entirely HR-based or entirely pace/power-based, never a mix of the two.
 
 CORRECT workoutStructure Examples:
 

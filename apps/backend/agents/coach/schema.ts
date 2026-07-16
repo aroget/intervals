@@ -41,9 +41,11 @@ Rules:
 3. Single Main Set: "- [Time] [Intensity Type]"
 
 Intensity Type Examples:
-- Run: A range of LTHR for low intensity, and pace for high intensity intervals using the athlete's threshold pace from the profile (e.g., "4:50-5:10 Pace" or "60-70% LTHR").
-- Bike: A range of HR zones for low intensity, and percentage of the athlete's threshold power for high intensity intervals (e.g., "200-220W" or "60-70% LTHR").
-- Do not mix intensity types within the same workout. If the intervals use power, all intensity types should be in power. If using pace, all should be in pace or heart rate.
+- Pick ONE metric type for the ENTIRE workout based on its overall intensity, and use it for every segment — warm-up, main set, recovery between intervals, and cool-down all included. Never mix metric types within one workout.
+- Easy/recovery workouts: use LTHR% (run) or HR% (bike) for every segment, including any harder-feeling surges — the whole session stays HR-based.
+- Hard/interval workouts: use pace% (run, always a percentage of the athlete's THRESHOLD PACE from their profile — never a generic/absolute pace) or %FTP/watts (bike) for every segment — including the warm-up, cool-down, and recovery periods between hard intervals. Do NOT drop those into HR just because they're easier; the whole session stays in the same metric as the main set.
+- Run: e.g. "4:50-5:10 Pace" or "60-70% LTHR" — pick one and use it throughout.
+- Bike: e.g. "200-220W" or "60-70% HR" — pick one and use it throughout.
 
 Example Output 1: Easy/Recovery Run (Strictly HR)
 -10m 60-70% LTHR

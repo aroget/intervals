@@ -97,13 +97,18 @@ export async function applyRegenerateWorkout({
     });
 
     // Delete existing prescription for this date, then insert the new one
-    await db
+    const { error: deleteError } = await db
       .from("prescribed_workouts")
       .delete()
       .eq("athlete_id", athleteId)
       .eq("workout_date", date);
+    if (deleteError) {
+      throw new Error(
+        `Failed to clear existing prescription for ${date}: ${deleteError.message}`,
+      );
+    }
 
-    await db.from("prescribed_workouts").insert({
+    const { error: insertError } = await db.from("prescribed_workouts").insert({
       athlete_id: athleteId,
       workout_date: date,
       sport: workout.sport,
@@ -113,6 +118,11 @@ export async function applyRegenerateWorkout({
       rationale: workout.rationale,
       agent_output: workout,
     });
+    if (insertError) {
+      throw new Error(
+        `Failed to save the regenerated workout for ${date}: ${insertError.message}`,
+      );
+    }
 
   return (
     `Updated ${date}: ${workout.durationMin} min ${workout.sport} (${workout.intensity}).\n` +
@@ -126,17 +136,17 @@ export async function applyRegenerateWorkout({
 /**
  * Proposes regenerating the prescribed workout for a specific day, incorporating
  * the athlete's instructions. Does NOT apply the change — it registers a pending
- * action and returns a description for the athlete to confirm. Only after the
- * athlete explicitly agrees in a later message should `confirmAction` be called
- * with the returned actionId, which applies it via `applyRegenerateWorkout`.
+ * action for the athlete to confirm. Only after the athlete explicitly agrees in
+ * a later message should `confirmAction` be called (no ID needed — it applies
+ * the most recent pending proposal), which runs `applyRegenerateWorkout`.
  */
 export const regenerateWorkout: AgentTool<
   { athleteId: string; date: string; notes: string },
-  { status: string; actionId: string; description: string }
+  { status: string; description: string; instructions: string }
 > = {
   name: "regenerateWorkout",
   description:
-    "Propose regenerating the prescribed workout for a specific day, incorporating the athlete's instructions. Use when the athlete wants to change the sport, duration, intensity, or overall nature of a planned session. This only PROPOSES the change and returns an actionId — it does not apply anything. Describe the proposal to the athlete and call confirmAction with that actionId only after they explicitly agree in a later message.",
+    "Propose regenerating the prescribed workout for a specific day, incorporating the athlete's instructions. Use when the athlete wants to change the sport, duration, intensity, or overall nature of a planned session. This only PROPOSES the change — it does not apply anything. Describe the proposal to the athlete and call confirmAction only after they explicitly agree in a later message.",
   parametersJsonSchema: {
     type: "object",
     properties: {
@@ -155,12 +165,19 @@ export const regenerateWorkout: AgentTool<
   },
   async execute({ athleteId, date, notes }) {
     const description = `Regenerate ${date}'s workout: "${notes}"`;
-    const actionId = await createPendingAction({
+    await createPendingAction({
       athleteId,
       actionType: "regenerateWorkout",
       payload: { date, notes },
       description,
     });
-    return { status: "pending_confirmation", actionId, description };
+    return {
+      status: "pending_confirmation",
+      description,
+      instructions:
+        `NOTHING HAS BEEN CHANGED YET. Tell the athlete this proposal — do not say it's done, updated, or confirmed. ` +
+        `If they explicitly agree in their NEXT message, call confirmAction (no arguments needed beyond athleteId — do not call regenerateWorkout again). ` +
+        `Only after confirmAction succeeds may you say the schedule changed.`,
+    };
   },
 };
