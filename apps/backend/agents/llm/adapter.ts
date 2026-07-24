@@ -232,6 +232,7 @@ const TOOL_LABELS: Record<string, string> = {
   regenerateWorkout: "Preparing your new workout…",
   confirmAction: "Applying that change…",
   getActivitiesInRange: "Pulling up that training period…",
+  getBlockHistory: "Reviewing your past training blocks…",
 };
 
 export async function runWithToolsStreaming(

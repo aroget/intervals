@@ -1,0 +1,398 @@
+/**
+ * Block Summary — weekly cron that only does work on the Sunday marking the
+ * end of the athlete's current 4-week training cycle ("block").
+ *
+ * Cycle-end detection: `athlete_profiles.cycle_start_date` is the authoritative
+ * source for cycle boundaries — it's what `cycleTracker.getCyclePosition`,
+ * `blockAnalysis.getBlockAnalysis`, `daily.ts`, and every other consumer in
+ * this codebase reads to compute "where are we in the block". Blocks repeat
+ * every 28 days from that date, always mapped to the default
+ * base/build/peak/recovery week types (the `training_cycles` table's
+ * per-block week-type override columns are unused elsewhere in the codebase).
+ *
+ * On a non-boundary Sunday (or if `cycle_start_date` is unset) this no-ops
+ * after logging why. Called by GitHub Actions cron or `pnpm block-summary`.
+ */
+import "dotenv/config";
+import { db } from "../db/client.js";
+import { loadProfile, loadActivities, loadWellness } from "../db/loaders.js";
+import { chat } from "./llm/adapter.js";
+import {
+  analyzeAllRecoveryPatterns,
+  type RecoveryPattern,
+} from "../data/processors/recoveryPatterns.js";
+import type { Activity, AthleteProfile } from "../types.js";
+
+// How far back to look for recovery-adaptation patterns (HRV response to key
+// sessions, recovery days needed, etc). Wider than one block since the
+// pattern detectors need ~5-8 weeks of samples for statistical confidence —
+// scoping this to just the current block would usually be too sparse.
+const RECOVERY_PATTERN_WINDOW_DAYS = 90;
+
+const MODEL = process.env.LLM_MODEL ?? "gpt-4o-mini";
+const ATHLETE_ID = process.env.INTERVALS_ATHLETE_ID!;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const BLOCK_DAYS = 28;
+const WEEK_DAYS = 7;
+
+type WeekType = "base" | "build" | "peak" | "recovery";
+
+const DEFAULT_WEEK_TYPES: [WeekType, WeekType, WeekType, WeekType] = [
+  "base",
+  "build",
+  "peak",
+  "recovery",
+];
+
+interface WeekBreakdown {
+  weekNumber: 1 | 2 | 3 | 4;
+  weekType: WeekType | string;
+  startDate: string;
+  endDate: string;
+  totalTss: number;
+  totalHours: number;
+  avgTqs: number | null;
+  activityCount: number;
+}
+
+interface SportBreakdown {
+  count: number;
+  durationHours: number;
+}
+
+function addDays(date: string, days: number): string {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Round to 1 decimal place. */
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+/**
+ * Computes the [start, end] (inclusive, YYYY-MM-DD) of the 28-day block that
+ * `refDate` currently falls in, given the athlete's `cycleStartDate`. Mirrors
+ * the block-boundary arithmetic in blockAnalysis.ts / cycleTracker.ts.
+ */
+function computeCurrentBlockBounds(
+  cycleStartDate: string,
+  refDate: string,
+): { blockStart: string; blockEnd: string } {
+  const start = new Date(cycleStartDate + "T00:00:00Z");
+  const target = new Date(refDate + "T00:00:00Z");
+  const daysSinceStart = Math.floor(
+    (target.getTime() - start.getTime()) / MS_PER_DAY,
+  );
+  const blockNumber = Math.floor(daysSinceStart / BLOCK_DAYS);
+  const blockStart = addDays(cycleStartDate, blockNumber * BLOCK_DAYS);
+  const blockEnd = addDays(blockStart, BLOCK_DAYS - 1);
+  return { blockStart, blockEnd };
+}
+
+/** Mean of a numeric array, or null if empty. */
+function mean(values: number[]): number | null {
+  if (!values.length) return null;
+  return values.reduce((s, v) => s + v, 0) / values.length;
+}
+
+function detectTqsTrend(
+  weeklyAvgTqs: (number | null)[],
+): "improving" | "stable" | "declining" | null {
+  const firstHalf = weeklyAvgTqs
+    .slice(0, 2)
+    .filter((v): v is number => v != null);
+  const secondHalf = weeklyAvgTqs
+    .slice(2, 4)
+    .filter((v): v is number => v != null);
+  if (!firstHalf.length || !secondHalf.length) return null;
+
+  const firstAvg = mean(firstHalf)!;
+  const secondAvg = mean(secondHalf)!;
+  if (secondAvg > firstAvg + 5) return "improving";
+  if (secondAvg < firstAvg - 5) return "declining";
+  return "stable";
+}
+
+async function buildNarrativeSummary(
+  profile: AthleteProfile,
+  blockStart: string,
+  blockEnd: string,
+  totals: {
+    totalActivities: number;
+    totalDurationHours: number;
+    totalDistanceKm: number;
+    avgTss: number | null;
+    bySport: Record<string, SportBreakdown>;
+  },
+  weeklyBreakdown: WeekBreakdown[],
+  avgTqs: number | null,
+  tqsTrend: string | null,
+  recoveryPatterns: RecoveryPattern[],
+): Promise<string> {
+  const weeksText = weeklyBreakdown
+    .map(
+      (w) =>
+        `  Week ${w.weekNumber} (${w.weekType}, ${w.startDate}–${w.endDate}): ${w.activityCount} activities, ${round1(w.totalHours)}h, TSS ${Math.round(w.totalTss)}, avg TQS ${w.avgTqs ?? "n/a"}`,
+    )
+    .join("\n");
+
+  const sportText = Object.entries(totals.bySport)
+    .map(([sport, s]) => `${sport}: ${s.count}x (${round1(s.durationHours)}h)`)
+    .join(", ");
+
+  const userPrompt = `Athlete: ${profile.name}
+Goals: ${profile.goals || "none specified"}
+Training philosophy: ${profile.trainingPhilosophy || "none specified"}
+
+Completed training block: ${blockStart} to ${blockEnd}
+
+TOTALS:
+  Activities: ${totals.totalActivities}
+  Duration: ${round1(totals.totalDurationHours)}h
+  Distance: ${round1(totals.totalDistanceKm)}km
+  Avg TSS/activity: ${totals.avgTss ?? "n/a"}
+  By sport: ${sportText || "none"}
+  Avg Training Quality Score (TQS): ${avgTqs ?? "n/a"}/100
+  TQS trend across the block: ${tqsTrend ?? "insufficient data"}
+
+WEEK-BY-WEEK:
+${weeksText}
+${
+  recoveryPatterns.length
+    ? `\nRECOVERY-ADAPTATION PATTERNS (detected over the trailing ${RECOVERY_PATTERN_WINDOW_DAYS} days, not just this block):\n${recoveryPatterns.map((p) => `  - ${p.description} (confidence: ${Math.round(p.confidence * 100)}%)`).join("\n")}\n`
+    : ""
+}
+Write a short narrative summary (4-6 sentences, plain text, no markdown) of how this training block went: notable trends in load and quality, whether the week-to-week ramp matched the intended week types (base/build/peak/recovery), adherence to the athlete's plan/goals, and — if recovery-adaptation patterns are listed above — what they suggest about how the athlete is currently adapting to training stress. Be factual and specific to the numbers above — do not invent data.`;
+
+  return chat(
+    [
+      {
+        role: "system",
+        content:
+          "You are an endurance coach writing a permanent record of a completed 4-week training block for the athlete's long-term history. Be concise, factual, and grounded strictly in the provided data.",
+      },
+      { role: "user", content: userPrompt },
+    ],
+    { model: MODEL, temperature: 0.4 },
+  );
+}
+
+/**
+ * Runs the block-summary job for `athleteId` as of `today`. No-ops (logs and
+ * returns) unless `today` is exactly the end date of the athlete's current
+ * 4-week block, or a summary for that block already exists (unless `force`).
+ */
+export async function runBlockSummary(
+  athleteId: string = ATHLETE_ID,
+  today: string = new Date().toISOString().slice(0, 10),
+  force = false,
+): Promise<void> {
+  console.log(`[blockSummary] Checking cycle boundary for ${athleteId} on ${today}`);
+
+  const profile = await loadProfile(athleteId);
+  if (!profile.cycleStartDate) {
+    console.log(
+      "[blockSummary] Athlete profile missing cycle_start_date, skipping",
+    );
+    return;
+  }
+
+  if (today < profile.cycleStartDate) {
+    console.log(
+      `[blockSummary] Today (${today}) is before cycle_start_date (${profile.cycleStartDate}), skipping`,
+    );
+    return;
+  }
+
+  const { blockStart, blockEnd } = computeCurrentBlockBounds(
+    profile.cycleStartDate,
+    today,
+  );
+
+  if (today !== blockEnd) {
+    console.log(
+      `[blockSummary] Today (${today}) is not the current block's end date (${blockEnd}) — no-op`,
+    );
+    return;
+  }
+
+  const { data: existing } = await db
+    .from("block_summaries")
+    .select("id")
+    .eq("athlete_id", athleteId)
+    .eq("cycle_start_date", blockStart)
+    .maybeSingle();
+
+  if (existing && !force) {
+    console.log(
+      `[blockSummary] Summary for block ${blockStart}–${blockEnd} already exists, skipping`,
+    );
+    return;
+  }
+
+  console.log(`[blockSummary] Block boundary hit: ${blockStart} → ${blockEnd}`);
+
+  // Activities within the block. loadActivities computes `since = asOf - daysBack`,
+  // so daysBack = BLOCK_DAYS - 1 anchored at blockEnd yields exactly blockStart.
+  const [allActivities, { data: tqRows }, recoveryWellness, recoveryActivities] =
+    await Promise.all([
+      loadActivities(athleteId, BLOCK_DAYS - 1, blockEnd),
+      db
+        .from("daily_analyses")
+        .select("analysis_date, training_quality")
+        .eq("athlete_id", athleteId)
+        .gte("analysis_date", blockStart)
+        .lte("analysis_date", blockEnd)
+        .order("analysis_date", { ascending: true }),
+      loadWellness(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
+      loadActivities(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
+    ]);
+
+  const recoveryPatterns: RecoveryPattern[] = analyzeAllRecoveryPatterns(
+    recoveryWellness,
+    recoveryActivities,
+  );
+  console.log(
+    `[blockSummary] Recovery patterns detected: ${recoveryPatterns.length ? recoveryPatterns.map((p) => p.type).join(", ") : "none"}`,
+  );
+
+  const blockActivities: Activity[] = allActivities.filter(
+    (a) => a.activityDate >= blockStart && a.activityDate <= blockEnd,
+  );
+
+  const tqByDate = new Map<string, number>();
+  for (const row of (tqRows ?? []) as Record<string, unknown>[]) {
+    const tq = row.training_quality as { score?: number } | null;
+    if (tq?.score != null) {
+      tqByDate.set(row.analysis_date as string, tq.score);
+    }
+  }
+
+  // ── Block totals ──────────────────────────────────────────────────────────
+  const bySport: Record<string, SportBreakdown> = {};
+  let totalDurationHours = 0;
+  let totalDistanceKm = 0;
+  let tssSum = 0;
+  let tssCount = 0;
+
+  for (const a of blockActivities) {
+    const sport = a.sport ?? "unknown";
+    const hours = (a.durationSecs ?? 0) / 3600;
+    bySport[sport] ??= { count: 0, durationHours: 0 };
+    bySport[sport].count += 1;
+    bySport[sport].durationHours += hours;
+    totalDurationHours += hours;
+    totalDistanceKm += (a.distanceM ?? 0) / 1000;
+    if (a.tss != null) {
+      tssSum += a.tss;
+      tssCount += 1;
+    }
+  }
+  for (const sport of Object.keys(bySport)) {
+    bySport[sport].durationHours = round1(bySport[sport].durationHours);
+  }
+
+  const totals = {
+    totalActivities: blockActivities.length,
+    totalDurationHours: round1(totalDurationHours),
+    totalDistanceKm: round1(totalDistanceKm),
+    avgTss: tssCount ? Math.round(tssSum / tssCount) : null,
+    bySport,
+  };
+
+  // ── Week-by-week breakdown ────────────────────────────────────────────────
+  const weekTypes = DEFAULT_WEEK_TYPES;
+  const weeklyBreakdown: WeekBreakdown[] = [];
+  for (let w = 0; w < 4; w++) {
+    const weekNumber = (w + 1) as 1 | 2 | 3 | 4;
+    const weekStart = addDays(blockStart, w * WEEK_DAYS);
+    const weekEnd = addDays(weekStart, WEEK_DAYS - 1);
+
+    const weekActivities = blockActivities.filter(
+      (a) => a.activityDate >= weekStart && a.activityDate <= weekEnd,
+    );
+    const weekTss = weekActivities.reduce((s, a) => s + (a.tss ?? 0), 0);
+    const weekHours = weekActivities.reduce(
+      (s, a) => s + (a.durationSecs ?? 0) / 3600,
+      0,
+    );
+
+    const weekTqScores: number[] = [];
+    for (const [date, score] of tqByDate) {
+      if (date >= weekStart && date <= weekEnd) weekTqScores.push(score);
+    }
+
+    weeklyBreakdown.push({
+      weekNumber,
+      weekType: weekTypes[w],
+      startDate: weekStart,
+      endDate: weekEnd,
+      totalTss: Math.round(weekTss),
+      totalHours: round1(weekHours),
+      avgTqs: weekTqScores.length ? Math.round(mean(weekTqScores)!) : null,
+      activityCount: weekActivities.length,
+    });
+  }
+
+  const allTqScores = [...tqByDate.values()];
+  const avgTqs = allTqScores.length ? Math.round(mean(allTqScores)!) : null;
+  const tqsTrend = detectTqsTrend(weeklyBreakdown.map((w) => w.avgTqs));
+
+  console.log(
+    `[blockSummary] Totals: ${totals.totalActivities} activities, ${totals.totalDurationHours}h, avg TSS ${totals.avgTss ?? "n/a"}, avg TQS ${avgTqs ?? "n/a"} (${tqsTrend ?? "n/a"})`,
+  );
+
+  // ── Narrative (single LLM call) ───────────────────────────────────────────
+  let narrativeSummary: string | null = null;
+  try {
+    narrativeSummary = await buildNarrativeSummary(
+      profile,
+      blockStart,
+      blockEnd,
+      totals,
+      weeklyBreakdown,
+      avgTqs,
+      tqsTrend,
+      recoveryPatterns,
+    );
+  } catch (err) {
+    console.warn("[blockSummary] Narrative generation failed (non-fatal):", err);
+  }
+
+  // ── Persist ────────────────────────────────────────────────────────────────
+  const row = {
+    athlete_id: athleteId,
+    cycle_start_date: blockStart,
+    cycle_end_date: blockEnd,
+    total_activities: totals.totalActivities,
+    total_duration_hours: totals.totalDurationHours,
+    total_distance_km: totals.totalDistanceKm,
+    sport_breakdown: totals.bySport,
+    avg_tss: totals.avgTss,
+    avg_tqs: avgTqs,
+    tqs_trend: tqsTrend,
+    weekly_breakdown: weeklyBreakdown,
+    recovery_patterns: recoveryPatterns,
+    narrative_summary: narrativeSummary,
+    model_used: MODEL,
+  };
+
+  const { error } = await db
+    .from("block_summaries")
+    .upsert(row, { onConflict: "athlete_id,cycle_start_date" });
+
+  if (error) throw new Error(`block_summaries upsert failed: ${error.message}`);
+
+  console.log(`[blockSummary] Stored summary for block ${blockStart}–${blockEnd}`);
+}
+
+// Only run if this file is executed directly (not imported)
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const force = process.argv.includes("--force");
+  runBlockSummary(undefined, undefined, force).catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

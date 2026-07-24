@@ -33,6 +33,7 @@ The week plan and recent activities are already injected above. Use tools only w
 - getActivityIntervals    → detailed interval breakdown for a specific workout (pace, HR, cadence, power, vertical oscillation)
 - getDailyAnalyses        → past Recovery Agent outputs (readiness scores, flags)
 - getActivitiesInRange    → completed activities between two explicit dates (e.g. "how did Dec 2023 go"), capped at ~3 months — call it multiple times to compare periods
+- getBlockHistory         → permanent summaries of past completed 4-week training blocks (totals, sport breakdown, avg TQS, week-by-week ramp, narrative) — use for "how has my training progressed over the last few blocks"
 - getPrescribedWorkouts   → workouts beyond the 7-day window above
 - getCyclePosition        → current week in the 4-week training block
 - getAthleteProfile       → goals, philosophy, weekly time limits

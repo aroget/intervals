@@ -11,6 +11,7 @@ import { getWellnessWindow } from "../tools/getWellnessWindow.js";
 import { getWorkoutHistory } from "../tools/getWorkoutHistory.js";
 import { getActivityIntervals } from "../tools/getActivityIntervals.js";
 import { getActivitiesInRange } from "../tools/getActivitiesInRange.js";
+import { getBlockHistory } from "../tools/getBlockHistory.js";
 import { getAthleteProfile } from "../tools/getAthleteProfile.js";
 import { searchMemory } from "../tools/searchMemory.js";
 import { saveMemory } from "../tools/saveMemory.js";
@@ -19,7 +20,6 @@ import { getDailyAnalyses } from "../tools/getDailyAnalyses.js";
 import { getPrescribedWorkouts } from "../tools/getPrescribedWorkouts.js";
 import { regenerateWorkout } from "../tools/regenerateWorkout.js";
 import { makeConfirmAction } from "../tools/confirmAction.js";
-import { getRecoveryPatterns } from "../tools/getRecoveryPatterns.js";
 import { getReadinessPrediction } from "../tools/getReadinessPrediction.js";
 import { getComplianceFrictions } from "../tools/getComplianceFrictions.js";
 import { db } from "../../db/client.js";
@@ -348,6 +348,7 @@ export async function runChatAgent(params: {
     bindAthleteId(getWorkoutHistory, athleteId),
     bindAthleteId(getActivityIntervals, athleteId),
     bindAthleteId(getActivitiesInRange, athleteId),
+    bindAthleteId(getBlockHistory, athleteId),
     bindAthleteId(getAthleteProfile, athleteId),
     bindAthleteId(searchMemory, athleteId),
     bindAthleteId(saveMemory, athleteId),
@@ -356,7 +357,6 @@ export async function runChatAgent(params: {
     bindAthleteId(getPrescribedWorkouts, athleteId),
     bindAthleteId(regenerateWorkout, athleteId),
     bindAthleteId(makeConfirmAction(turnStartedAt), athleteId),
-    bindAthleteId(getRecoveryPatterns, athleteId),
     bindAthleteId(getReadinessPrediction, athleteId),
     bindAthleteId(getComplianceFrictions, athleteId),
   ] as AgentTool[];
@@ -456,6 +456,7 @@ export async function runChatAgentStreaming(
     bindAthleteId(getWorkoutHistory, athleteId),
     bindAthleteId(getActivityIntervals, athleteId),
     bindAthleteId(getActivitiesInRange, athleteId),
+    bindAthleteId(getBlockHistory, athleteId),
     bindAthleteId(getAthleteProfile, athleteId),
     bindAthleteId(searchMemory, athleteId),
     bindAthleteId(saveMemory, athleteId),
@@ -464,7 +465,6 @@ export async function runChatAgentStreaming(
     bindAthleteId(getPrescribedWorkouts, athleteId),
     bindAthleteId(regenerateWorkout, athleteId),
     bindAthleteId(makeConfirmAction(turnStartedAt), athleteId),
-    bindAthleteId(getRecoveryPatterns, athleteId),
     bindAthleteId(getReadinessPrediction, athleteId),
     bindAthleteId(getComplianceFrictions, athleteId),
   ] as AgentTool[];
