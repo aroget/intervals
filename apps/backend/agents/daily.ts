@@ -270,6 +270,20 @@ export async function runDailyAnalysis(
   }
 
   // ── Coach Agent ────────────────────────────────────────────────────────────
+  // If a prescription already exists for today (e.g. confirmed earlier via
+  // chat), surface it so the coach agent preserves it instead of silently
+  // regenerating and overwriting an already-discussed plan.
+  const existingPlan =
+    existingWorkout && existingWorkout.sport && existingWorkout.rationale
+      ? {
+          sport: existingWorkout.sport as string,
+          durationMin: existingWorkout.duration_min as number,
+          intensity: existingWorkout.intensity as string,
+          rationale: existingWorkout.rationale as string,
+          structure: (existingWorkout.structure as string | null) ?? null,
+        }
+      : null;
+
   const recentActivities = activities.slice(-14);
   const workout = await runCoachAgent({
     profile,
@@ -279,6 +293,7 @@ export async function runDailyAnalysis(
     today,
     upcomingWorkouts,
     compliance,
+    existingPlan,
   });
   console.log(
     `[daily] Workout: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,

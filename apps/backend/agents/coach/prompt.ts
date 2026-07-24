@@ -69,6 +69,13 @@ export function buildCoachUserPrompt(params: {
   userRequest?: { sport?: string; durationMin?: number; notes?: string };
   upcomingWorkouts?: PlannedWorkout[];
   compliance?: ComplianceReport | null;
+  existingPlan?: {
+    sport: string;
+    durationMin: number;
+    intensity: string;
+    rationale: string;
+    structure?: string | null;
+  } | null;
 }): string {
   const {
     metrics,
@@ -78,6 +85,7 @@ export function buildCoachUserPrompt(params: {
     userRequest,
     upcomingWorkouts,
     compliance,
+    existingPlan,
   } = params;
   const maxMinutes = metrics.todayMaxHours * 60;
 
@@ -117,6 +125,14 @@ Hard sessions this week so far: ${hardSessionsThisWeek}${yesterdayWasHard ? "\nâ
 `
     : "";
 
+  const existingPlanSection = existingPlan
+    ? `\nALREADY PLANNED FOR TODAY (e.g. from an earlier conversation with the athlete â€” do not silently discard this):
+  ${existingPlan.durationMin}min ${existingPlan.sport} (${existingPlan.intensity})
+  Rationale given at the time: ${existingPlan.rationale}${existingPlan.structure ? `\n  Structure: ${existingPlan.structure}` : ""}
+Keep this same session (sport, duration, intensity, and structure) unless today's actual readiness/wellness data clearly warrants changing it. If you keep it, say so explicitly in your rationale (e.g. "As discussed, today's session is..."). If you genuinely need to change it, briefly explain why the plan changed rather than silently swapping it.
+`
+    : "";
+
   return `Prescribe today's workout based on the athlete's readiness and training context.
 
 Today: ${today}
@@ -130,7 +146,7 @@ ${userRequest.durationMin ? `  Duration: exactly ${userRequest.durationMin} minu
 ${userRequest.notes ? `  Notes: ${userRequest.notes}` : ""}
 `
     : ""
-}${weekPlanSection}${complianceSection}${
+}${existingPlanSection}${weekPlanSection}${complianceSection}${
     metrics.trainingQuality != null
       ? `
 TRAINING QUALITY: ${metrics.trainingQuality.score}/100 (${metrics.trainingQuality.label}, trend: ${metrics.trainingQuality.trend})

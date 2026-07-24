@@ -24,6 +24,13 @@ export async function runCoachAgent(params: {
     periodizationPhase?: string;
   }[];
   compliance?: ComplianceReport | null;
+  existingPlan?: {
+    sport: string;
+    durationMin: number;
+    intensity: string;
+    rationale: string;
+    structure?: string | null;
+  } | null;
 }): Promise<CoachOutput> {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
 
@@ -49,6 +56,7 @@ export async function runCoachAgent(params: {
           userRequest: params.userRequest,
           upcomingWorkouts: params.upcomingWorkouts,
           compliance: params.compliance,
+          existingPlan: params.existingPlan,
         }),
       },
     ],
