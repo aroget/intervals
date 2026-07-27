@@ -273,6 +273,31 @@ function CardSkeleton({ rows = 3 }: { rows?: number }) {
   );
 }
 
+// ── ErrorCard ──────────────────────────────────────────────────────────────────
+// Shown when a card's data fetch fails (e.g. a Vercel cold-start timeout) so it
+// doesn't look identical to an indefinite loading spinner — gives the athlete
+// something to act on instead of having to force a full page reload.
+
+function ErrorCard({
+  message = "Couldn't load this — the server may be waking up.",
+  onRetry,
+}: {
+  message?: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-border bg-bg-card px-4 sm:px-6 py-5 shadow-sm flex items-center justify-between gap-4">
+      <p className="text-sm text-muted">{message}</p>
+      <button
+        onClick={onRetry}
+        className="shrink-0 rounded-xl bg-orange hover:bg-peach px-4 py-2 text-xs font-semibold text-white transition-colors"
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
 // ── Activity Modal ────────────────────────────────────────────────────────────
 
 function ActivityModal({
@@ -539,6 +564,7 @@ export default function DashboardPage() {
   const {
     data,
     isLoading,
+    error: todayError,
     mutate: mutateToday,
   } = useSWR<{ analysis: Analysis; workout: Workout }>(
     `${API_URL}/analysis/${ATHLETE_ID}/today`,
@@ -550,7 +576,12 @@ export default function DashboardPage() {
     },
   );
 
-  const { data: wellnessData, isLoading: wellnessLoading } = useSWR<{
+  const {
+    data: wellnessData,
+    isLoading: wellnessLoading,
+    error: wellnessError,
+    mutate: mutateWellness,
+  } = useSWR<{
     wellness: WellnessRow[];
   }>(`${API_URL}/analysis/${ATHLETE_ID}/wellness`, fetcher, {
     refreshInterval: 0,
@@ -632,8 +663,11 @@ export default function DashboardPage() {
     return "text-orange";
   };
 
-  // Show loading until we have analysis with readiness (prevents workout flickering)
-  if (isLoading || analyzingToday || (!data?.analysis && !data?.workout)) {
+  // Show loading only while genuinely still fetching or running analysis —
+  // an error settles isLoading to false too, so it must NOT be lumped in here
+  // (previously it was, via the `!data?.analysis && !data?.workout` clause,
+  // which made a failed request look identical to an infinite loading spinner).
+  if ((isLoading && !todayError) || analyzingToday) {
     return (
       <div className="min-h-screen bg-bg px-4 py-8">
         <div className="max-w-2xl mx-auto space-y-6">
@@ -645,17 +679,27 @@ export default function DashboardPage() {
     );
   }
 
-  if (!isLoading && !analyzingToday && !data?.analysis && !data?.workout) {
+  // Settled but still no usable data — either the request failed (offer a
+  // retry) or there's genuinely no analysis for today yet.
+  if (!analyzingToday && !data?.analysis && !data?.workout) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-bg text-muted gap-4">
-        <p className="font-medium">No analysis found for today.</p>
+        <p className="font-medium">
+          {todayError
+            ? "Couldn't load today's data — the server may be waking up."
+            : "No analysis found for today."}
+        </p>
         <button
           onClick={() =>
-            fetch(`${API_URL}/analysis/${ATHLETE_ID}/run`, { method: "POST" })
+            todayError
+              ? mutateToday()
+              : fetch(`${API_URL}/analysis/${ATHLETE_ID}/run`, {
+                  method: "POST",
+                }).then(() => mutateToday())
           }
           className="rounded-xl bg-orange hover:bg-peach px-5 py-2 text-white text-sm font-semibold transition-colors"
         >
-          Run Analysis Now
+          {todayError ? "Retry" : "Run Analysis Now"}
         </button>
       </div>
     );
@@ -675,6 +719,8 @@ export default function DashboardPage() {
           {/* Health Metrics Card */}
           {wellnessLoading ? (
             <CardSkeleton rows={1} />
+          ) : wellnessError && !today ? (
+            <ErrorCard onRetry={() => mutateWellness()} />
           ) : today ? (
             <div className="rounded-2xl border border-border bg-bg-card px-4 sm:px-6 py-4 sm:py-5 shadow-sm">
               <div className="flex items-center justify-between mb-4">

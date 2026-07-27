@@ -7,8 +7,7 @@
  * `blockAnalysis.getBlockAnalysis`, `daily.ts`, and every other consumer in
  * this codebase reads to compute "where are we in the block". Blocks repeat
  * every 28 days from that date, always mapped to the default
- * base/build/peak/recovery week types (the `training_cycles` table's
- * per-block week-type override columns are unused elsewhere in the codebase).
+ * base/build/peak/recovery week types.
  *
  * On a non-boundary Sunday (or if `cycle_start_date` is unset) this no-ops
  * after logging why. Called by GitHub Actions cron or `pnpm block-summary`.
