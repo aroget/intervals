@@ -20,7 +20,19 @@ import {
   analyzeAllRecoveryPatterns,
   type RecoveryPattern,
 } from "../data/processors/recoveryPatterns.js";
-import type { Activity, AthleteProfile } from "../types.js";
+import { computeCurrentBlockBounds } from "../data/processors/cycleTracker.js";
+import { calculateBlockCompliance } from "../data/processors/weeklyCompliance.js";
+import { evaluateLoadGate } from "../data/processors/loadGate.js";
+import {
+  getMetricDefinition,
+  isBetter,
+  type MetricKey,
+} from "../data/processors/metricRegistry.js";
+import {
+  capIncreaseStreak,
+  type Checkpoint,
+} from "../data/processors/goalCheckpoints.js";
+import type { Activity, AthleteProfile, ComputedMetrics } from "../types.js";
 
 // How far back to look for recovery-adaptation patterns (HRV response to key
 // sessions, recovery days needed, etc). Wider than one block since the
@@ -30,7 +42,6 @@ const RECOVERY_PATTERN_WINDOW_DAYS = 90;
 
 const MODEL = process.env.LLM_MODEL ?? "gpt-4o-mini";
 const ATHLETE_ID = process.env.INTERVALS_ATHLETE_ID!;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const BLOCK_DAYS = 28;
 const WEEK_DAYS = 7;
 
@@ -68,26 +79,6 @@ function addDays(date: string, days: number): string {
 /** Round to 1 decimal place. */
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
-}
-
-/**
- * Computes the [start, end] (inclusive, YYYY-MM-DD) of the 28-day block that
- * `refDate` currently falls in, given the athlete's `cycleStartDate`. Mirrors
- * the block-boundary arithmetic in blockAnalysis.ts / cycleTracker.ts.
- */
-function computeCurrentBlockBounds(
-  cycleStartDate: string,
-  refDate: string,
-): { blockStart: string; blockEnd: string } {
-  const start = new Date(cycleStartDate + "T00:00:00Z");
-  const target = new Date(refDate + "T00:00:00Z");
-  const daysSinceStart = Math.floor(
-    (target.getTime() - start.getTime()) / MS_PER_DAY,
-  );
-  const blockNumber = Math.floor(daysSinceStart / BLOCK_DAYS);
-  const blockStart = addDays(cycleStartDate, blockNumber * BLOCK_DAYS);
-  const blockEnd = addDays(blockStart, BLOCK_DAYS - 1);
-  return { blockStart, blockEnd };
 }
 
 /** Mean of a numeric array, or null if empty. */
@@ -205,7 +196,7 @@ export async function runBlockSummary(
     return;
   }
 
-  const { blockStart, blockEnd } = computeCurrentBlockBounds(
+  const { blockStart, blockEnd, blockNumber } = computeCurrentBlockBounds(
     profile.cycleStartDate,
     today,
   );
@@ -342,6 +333,143 @@ export async function runBlockSummary(
   console.log(
     `[blockSummary] Totals: ${totals.totalActivities} activities, ${totals.totalDurationHours}h, avg TSS ${totals.avgTss ?? "n/a"}, avg TQS ${avgTqs ?? "n/a"} (${tqsTrend ?? "n/a"})`,
   );
+
+  // ── Goal milestones ──────────────────────────────────────────────────────────
+  // blockSummary.ts is the sole writer of goal_milestones.checkpoints
+  // (daily.ts owns .status) — partial .update() calls only, so the two
+  // writers never clobber each other's column on a block-boundary day.
+  try {
+    const { data: milestoneRows } = await db
+      .from("goal_milestones")
+      .select("id, metric_key, checkpoints")
+      .eq("athlete_id", athleteId)
+      .eq("status", "active");
+
+    const milestones = ((milestoneRows ?? []) as Record<string, unknown>[]).map(
+      (row) => ({
+        id: row.id as string,
+        metricKey: row.metric_key as MetricKey,
+        checkpoints: (row.checkpoints as Checkpoint[]) ?? [],
+      }),
+    );
+
+    if (milestones.length) {
+      const { data: blockPrescriptions } = await db
+        .from("prescribed_workouts")
+        .select("workout_date, sport, duration_min, intensity")
+        .eq("athlete_id", athleteId)
+        .gte("workout_date", blockStart)
+        .lte("workout_date", blockEnd);
+
+      const { data: blockEndAnalysis } = await db
+        .from("daily_analyses")
+        .select("agent_output, hrv_trend")
+        .eq("athlete_id", athleteId)
+        .eq("analysis_date", blockEnd)
+        .maybeSingle();
+
+      const recoveryFlags =
+        (blockEndAnalysis?.agent_output as { flags?: string[] } | null)
+          ?.flags ?? [];
+      const blockEndHrvTrend =
+        (blockEndAnalysis?.hrv_trend as ComputedMetrics["hrvTrend"] | null) ??
+        "insufficient_data";
+
+      const blockComplianceReports = calculateBlockCompliance(
+        blockStart,
+        (blockPrescriptions ?? []) as {
+          workout_date: string;
+          sport: string | null;
+          duration_min: number | null;
+          intensity: string | null;
+        }[],
+        blockActivities,
+      );
+
+      // isRecoveryWeek is hardcoded false — this job runs exactly on the
+      // block's last day, which is *always* the recovery week by construction,
+      // so that flag would be meaningless here. blockComplianceReports
+      // (which already bakes a lower TSS target into the recovery week)
+      // captures that dimension instead. Computed once, outside the
+      // per-milestone loop, since its inputs don't vary by metric.
+      const gate = evaluateLoadGate({
+        blockComplianceSoFar: blockComplianceReports,
+        hrvTrend: blockEndHrvTrend,
+        recoveryFlags,
+        isRecoveryWeek: false,
+      });
+      console.log(
+        `[blockSummary] Goal load gate: ${gate.passed ? "passed" : "failed"}${gate.reasons.length ? ` (${gate.reasons.join(", ")})` : ""}`,
+      );
+
+      for (const milestone of milestones) {
+        const def = getMetricDefinition(milestone.metricKey);
+        // Never a plain resolveCurrentValue(..., blockEnd) call — that's
+        // exactly the recovery-week-overlap trap runningVolumeKm's
+        // resolveBlockValue override exists to avoid.
+        const actualValue =
+          def.resolveBlockValue?.(profile, allActivities, blockStart, blockEnd) ??
+          def.resolveCurrentValue(profile, allActivities, blockEnd);
+        if (actualValue == null) continue;
+
+        const checkpoint = milestone.checkpoints.find(
+          (c) => c.blockNumber === blockNumber,
+        );
+        if (!checkpoint) continue;
+
+        const expectedValue = checkpoint.expectedValue;
+        const relativeDiff =
+          expectedValue !== 0
+            ? Math.abs(actualValue - expectedValue) / Math.abs(expectedValue)
+            : 0;
+        // Never a raw numeric comparison — routed through isBetter, or a
+        // pace milestone would evaluate backwards.
+        const rawSignal: "increase" | "hold" | "consolidate" =
+          relativeDiff <= def.toleranceFraction
+            ? "hold"
+            : isBetter(actualValue, expectedValue, def.direction)
+              ? "increase"
+              : "consolidate";
+
+        // Gate failure hard-caps any increase to hold — never blended
+        // against how far behind the athlete is.
+        const finalSignal = gate.passed
+          ? capIncreaseStreak(rawSignal, milestone.checkpoints)
+          : rawSignal === "increase"
+            ? "hold"
+            : rawSignal;
+
+        const checkedAt = new Date().toISOString();
+        // Read-modify-write: Supabase's .update() replaces the whole JSONB
+        // column, so only the matching entry is replaced — every other
+        // entry (all future expectedValues) is left untouched. Never call
+        // computeCheckpoints(...) again here, which would regenerate and
+        // clobber future targets.
+        const newCheckpoints = milestone.checkpoints.map((c) =>
+          c.blockNumber === blockNumber
+            ? { ...c, actualValue, checkedAt, signal: finalSignal }
+            : c,
+        );
+
+        const { error: checkpointError } = await db
+          .from("goal_milestones")
+          .update({ checkpoints: newCheckpoints, updated_at: checkedAt })
+          .eq("id", milestone.id);
+        if (checkpointError) {
+          console.warn(
+            `[blockSummary] Failed to write checkpoint for milestone ${milestone.id}:`,
+            checkpointError.message,
+          );
+        } else {
+          console.log(
+            `[blockSummary] Milestone ${milestone.id} (${milestone.metricKey}): actual ${actualValue}, expected ${expectedValue}, signal ${finalSignal}`,
+          );
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[blockSummary] Goal milestone checkpoint update failed (non-fatal):", err);
+  }
 
   // ── Narrative (single LLM call) ───────────────────────────────────────────
   let narrativeSummary: string | null = null;

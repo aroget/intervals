@@ -5,6 +5,8 @@ import useSWR from "swr";
 import { useTranslations } from "next-intl";
 import { WorkoutChart, WorkoutBadge } from "@/components/WorkoutChart";
 import TrainingQualityCard from "@/components/TrainingQualityCard";
+import GoalHealthBanner from "@/components/GoalHealthBanner";
+import GoalMilestonesCard from "@/components/GoalMilestonesCard";
 import { API_URL, ATHLETE_ID, fetcher } from "@/lib/api";
 import { formatDuration, formatDistance, formatKcal } from "@/lib/formatters";
 import {
@@ -989,8 +991,14 @@ export default function DashboardPage() {
             </div>
           )}
 
+          {/* Goal Health Banner */}
+          <GoalHealthBanner athleteId={ATHLETE_ID} />
+
           {/* Training Quality Card */}
           <TrainingQualityCard athleteId={ATHLETE_ID} />
+
+          {/* Goal Milestones Card */}
+          <GoalMilestonesCard athleteId={ATHLETE_ID} />
 
           {/* Workout Card */}
           <div

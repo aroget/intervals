@@ -8,6 +8,15 @@ const DAYS_OF_WEEK = [
   "saturday",
 ];
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const BLOCK_DAYS = 28;
+
+function addDays(date: string, days: number): string {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 export interface CyclePosition {
   weekNumber: 1 | 2 | 3 | 4;
   weekType: "build" | "peak" | "recovery" | "base";
@@ -62,4 +71,53 @@ export function getCyclePosition(
  */
 export function getDayOfWeek(isoDate: string): string {
   return DAYS_OF_WEEK[new Date(isoDate).getDay()];
+}
+
+/**
+ * Computes the [start, end] (inclusive, YYYY-MM-DD) of the 28-day block that
+ * `refDate` currently falls in, given the athlete's `cycleStartDate`, plus
+ * that block's 1-indexed number since `cycleStartDate`.
+ */
+export function computeCurrentBlockBounds(
+  cycleStartDate: string,
+  refDate: string,
+): { blockStart: string; blockEnd: string; blockNumber: number } {
+  const start = new Date(cycleStartDate + "T00:00:00Z");
+  const target = new Date(refDate + "T00:00:00Z");
+  const daysSinceStart = Math.floor(
+    (target.getTime() - start.getTime()) / MS_PER_DAY,
+  );
+  const blockNumber = Math.floor(daysSinceStart / BLOCK_DAYS);
+  const blockStart = addDays(cycleStartDate, blockNumber * BLOCK_DAYS);
+  const blockEnd = addDays(blockStart, BLOCK_DAYS - 1);
+  return { blockStart, blockEnd, blockNumber };
+}
+
+/**
+ * Enumerates every 28-day block whose range intersects [fromDate, toDate],
+ * given the athlete's `cycleStartDate`. Used to build a deterministic
+ * checkpoint per block between a milestone's baseline and target dates.
+ */
+export function enumerateBlocksBetween(
+  cycleStartDate: string,
+  fromDate: string,
+  toDate: string,
+): { blockNumber: number; blockStart: string; blockEnd: string }[] {
+  const { blockNumber: firstBlockNumber } = computeCurrentBlockBounds(
+    cycleStartDate,
+    fromDate,
+  );
+  const { blockNumber: lastBlockNumber } = computeCurrentBlockBounds(
+    cycleStartDate,
+    toDate,
+  );
+
+  const blocks: { blockNumber: number; blockStart: string; blockEnd: string }[] =
+    [];
+  for (let n = firstBlockNumber; n <= lastBlockNumber; n++) {
+    const blockStart = addDays(cycleStartDate, n * BLOCK_DAYS);
+    const blockEnd = addDays(blockStart, BLOCK_DAYS - 1);
+    blocks.push({ blockNumber: n, blockStart, blockEnd });
+  }
+  return blocks;
 }

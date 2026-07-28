@@ -9,6 +9,7 @@ import activitiesRoutes from "./routes/activities.js";
 import syncRoutes from "./routes/sync.js";
 import workoutRoutes from "./routes/workout.js";
 import testRoutes from "./routes/test.js";
+import goalsRoutes from "./routes/goals.js";
 
 const app = new Hono();
 
@@ -29,6 +30,7 @@ app.route("/activities", activitiesRoutes);
 app.route("/sync", syncRoutes);
 app.route("/workout", workoutRoutes);
 app.route("/test", testRoutes);
+app.route("/goals", goalsRoutes);
 
 app.onError((err, c) => {
   console.error(err);

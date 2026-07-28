@@ -65,14 +65,16 @@ export async function getPendingAction(
 }
 
 /**
- * Finds the athlete's most recent still-pending, non-expired proposal.
- * Used by confirmAction so the model doesn't have to correctly recall and
- * pass back an opaque actionId across multiple conversation turns — it only
- * has to decide *whether* to confirm, which is far more reliable in practice.
+ * Finds ALL of the athlete's still-`pending`-status proposals (oldest first),
+ * expired or not — confirmAction partitions these into expired/same-turn/
+ * eligible itself. Used instead of a single "most recent" lookup because an
+ * athlete can easily have multiple unrelated proposals alive at once now
+ * (e.g. two different goal milestones proposed back to back) — resolving
+ * only the latest one silently stranded the others as forever-pending.
  */
-export async function getMostRecentPendingAction(
+export async function getPendingActionsForConfirmation(
   athleteId: string,
-): Promise<PendingAction | null> {
+): Promise<PendingAction[]> {
   const { data, error } = await db
     .from("pending_actions")
     .select(
@@ -80,13 +82,10 @@ export async function getMostRecentPendingAction(
     )
     .eq("athlete_id", athleteId)
     .eq("status", "pending")
-    .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order("created_at", { ascending: true });
 
-  if (error || !data) return null;
-  return rowToPendingAction(data);
+  if (error || !data) return [];
+  return (data as Record<string, unknown>[]).map(rowToPendingAction);
 }
 
 export async function markPendingAction(

@@ -22,7 +22,14 @@ import { regenerateWorkout } from "../tools/regenerateWorkout.js";
 import { makeConfirmAction } from "../tools/confirmAction.js";
 import { getReadinessPrediction } from "../tools/getReadinessPrediction.js";
 import { getComplianceFrictions } from "../tools/getComplianceFrictions.js";
+import { proposeMilestones } from "../tools/proposeMilestones.js";
+import { getGoalProgress } from "../tools/getGoalProgress.js";
 import { db } from "../../db/client.js";
+import { loadProfile, loadActivities } from "../../db/loaders.js";
+import {
+  evaluateGoalHealth,
+  type MilestoneRow,
+} from "../../data/processors/goalHealth.js";
 import type { AgentTool, Message, UserContent } from "../llm/types.js";
 
 /** How many messages in a thread before we summarize and store it. */
@@ -221,6 +228,69 @@ async function buildScheduleContext(athleteId: string): Promise<string> {
 }
 
 /**
+ * Pre-fetches active goal milestones and their system-computed progress to
+ * inject directly into the system prompt, mirroring buildScheduleContext.
+ * Never lets the model see or author raw checkpoint/baseline numbers itself —
+ * they're always pre-resolved here via evaluateGoalHealth.
+ */
+async function buildGoalContext(athleteId: string): Promise<string> {
+  try {
+    const [profile, activities, { data: rows }] = await Promise.all([
+      loadProfile(athleteId),
+      loadActivities(athleteId, 90),
+      db
+        .from("goal_milestones")
+        .select(
+          "id, athlete_id, metric_key, description, source_goal_text, baseline_value, baseline_date, target_value, target_date, status, checkpoints",
+        )
+        .eq("athlete_id", athleteId)
+        .neq("status", "superseded"),
+    ]);
+
+    const milestones: MilestoneRow[] = ((rows ?? []) as Record<string, unknown>[]).map(
+      (row) => ({
+        id: row.id as string,
+        athleteId: row.athlete_id as string,
+        metricKey: row.metric_key as MilestoneRow["metricKey"],
+        description: row.description as string,
+        sourceGoalText: row.source_goal_text as string | null,
+        baselineValue: row.baseline_value as number,
+        baselineDate: row.baseline_date as string,
+        targetValue: row.target_value as number,
+        targetDate: row.target_date as string,
+        status: row.status as MilestoneRow["status"],
+        checkpoints: (row.checkpoints as MilestoneRow["checkpoints"]) ?? [],
+      }),
+    );
+
+    if (!milestones.length) return "";
+
+    const today = new Date().toISOString().slice(0, 10);
+    const { progress, issues } = evaluateGoalHealth(
+      profile,
+      milestones,
+      activities,
+      today,
+    );
+
+    const lines: string[] = ["GOAL MILESTONES:"];
+    for (const m of milestones) {
+      const p = progress.find((p) => p.milestoneId === m.id);
+      lines.push(
+        `  ${m.description} (${m.metricKey}): ${m.status}${p ? ` — ${p.status}, current ${p.currentValue}, expected ${p.expectedValue}` : ""}, target ${m.targetValue} by ${m.targetDate}`,
+      );
+    }
+    if (issues.length) {
+      lines.push("  Issues: " + issues.map((i) => `[${i.type}] ${i.description}`).join(" "));
+    }
+    return lines.join("\n");
+  } catch (err) {
+    console.warn("[chat] buildGoalContext failed (non-fatal):", err);
+    return "";
+  }
+}
+
+/**
  * Summarizes a thread that has grown long and stores it in agent_memories
  * so future sessions can find it via semantic search.
  */
@@ -306,7 +376,7 @@ export async function runChatAgent(params: {
   const turnStartedAt = new Date();
 
   // Load current thread history + cross-session context + schedule context in parallel
-  const [{ data: history }, crossSessionContext, scheduleContext] =
+  const [{ data: history }, crossSessionContext, scheduleContext, goalContext] =
     await Promise.all([
       db
         .from("chat_messages")
@@ -316,6 +386,7 @@ export async function runChatAgent(params: {
         .limit(40),
       buildCrossSessionContext(athleteId, userMessage),
       buildScheduleContext(athleteId),
+      buildGoalContext(athleteId),
     ]);
 
   const messages: Message[] = [
@@ -327,6 +398,7 @@ export async function runChatAgent(params: {
         crossSessionContext,
         scheduleContext,
         coachingNotes ?? null,
+        goalContext,
       ),
     },
     ...(
@@ -359,6 +431,8 @@ export async function runChatAgent(params: {
     bindAthleteId(makeConfirmAction(turnStartedAt), athleteId),
     bindAthleteId(getReadinessPrediction, athleteId),
     bindAthleteId(getComplianceFrictions, athleteId),
+    bindAthleteId(proposeMilestones, athleteId),
+    bindAthleteId(getGoalProgress, athleteId),
   ] as AgentTool[];
 
   const rawReply = await runWithTools(messages, tools, { temperature: 0.6 });
@@ -414,7 +488,7 @@ export async function runChatAgentStreaming(
   } = params;
   const turnStartedAt = new Date();
 
-  const [{ data: history }, crossSessionContext, scheduleContext] =
+  const [{ data: history }, crossSessionContext, scheduleContext, goalContext] =
     await Promise.all([
       db
         .from("chat_messages")
@@ -424,6 +498,7 @@ export async function runChatAgentStreaming(
         .limit(40),
       buildCrossSessionContext(athleteId, userMessage),
       buildScheduleContext(athleteId),
+      buildGoalContext(athleteId),
     ]);
 
   const messages: Message[] = [
@@ -435,6 +510,7 @@ export async function runChatAgentStreaming(
         crossSessionContext,
         scheduleContext,
         coachingNotes ?? null,
+        goalContext,
       ),
     },
     ...(
@@ -467,6 +543,8 @@ export async function runChatAgentStreaming(
     bindAthleteId(makeConfirmAction(turnStartedAt), athleteId),
     bindAthleteId(getReadinessPrediction, athleteId),
     bindAthleteId(getComplianceFrictions, athleteId),
+    bindAthleteId(proposeMilestones, athleteId),
+    bindAthleteId(getGoalProgress, athleteId),
   ] as AgentTool[];
 
   // The adapter may deliver the final generation as one atomic chunk (the

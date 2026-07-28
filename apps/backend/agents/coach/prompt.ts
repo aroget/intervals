@@ -1,6 +1,7 @@
 import type { AthleteProfile, ComputedMetrics, Activity } from "../../types.js";
 import type { RecoveryOutput } from "../recovery/schema.js";
 import type { ComplianceReport } from "../../data/processors/workoutCompliance.js";
+import type { MilestoneProgress } from "../../data/processors/goalHealth.js";
 
 interface PlannedWorkout {
   date: string;
@@ -76,6 +77,7 @@ export function buildCoachUserPrompt(params: {
     rationale: string;
     structure?: string | null;
   } | null;
+  milestoneProgress?: MilestoneProgress[] | null;
 }): string {
   const {
     metrics,
@@ -86,6 +88,7 @@ export function buildCoachUserPrompt(params: {
     upcomingWorkouts,
     compliance,
     existingPlan,
+    milestoneProgress,
   } = params;
   const maxMinutes = metrics.todayMaxHours * 60;
 
@@ -133,6 +136,21 @@ Keep this same session (sport, duration, intensity, and structure) unless today'
 `
     : "";
 
+  // Distinct from trainingQuality.components.progressiveOverload (existing
+  // TSS-ramp health score) — the two answer different questions ("is load
+  // ramping healthily" vs. "is the athlete converging on their stated
+  // target") and must never be merged into one number.
+  const goalProgressSection =
+    milestoneProgress && milestoneProgress.length
+      ? `
+ACTIVE GOAL MILESTONES (system-tracked, deterministic — do not invent numbers):
+${milestoneProgress.map((p) => `  ${p.metricKey}: ${p.status} (current ${p.currentValue}, expected ${p.expectedValue} for this point in the block)`).join("\n")}
+This is informational context only — it does NOT override CORE COACHING RULES 1-11 above
+(time caps, philosophy, recovery week, readiness caps, hard-session limits). Never use
+"behind pace on a goal" to justify exceeding those.
+`
+      : "";
+
   return `Prescribe today's workout based on the athlete's readiness and training context.
 
 Today: ${today}
@@ -158,7 +176,7 @@ Athlete is training ${metrics.trainingQuality.score >= 80 ? "excellently" : metr
 
 `
       : ""
-  }RECOVERY ANALYSIS (from Recovery Agent):
+  }${goalProgressSection}RECOVERY ANALYSIS (from Recovery Agent):
   Readiness level: ${recovery.readiness}
   Summary: ${recovery.summary}
   Recommendation: ${recovery.recommendation}

@@ -16,6 +16,13 @@ import {
 import { runRecoveryAgent } from "./recovery/agent.js";
 import { runCoachAgent } from "./coach/agent.js";
 import { embed } from "./llm/adapter.js";
+import {
+  evaluateGoalHealth,
+  type MilestoneRow,
+  type MilestoneProgress,
+} from "../data/processors/goalHealth.js";
+import { evaluateLoadGate } from "../data/processors/loadGate.js";
+import { computeCurrentBlockBounds } from "../data/processors/cycleTracker.js";
 import type { AthleteProfile } from "../types.js";
 import type { RecoveryOutput } from "./recovery/schema.js";
 import type { ComplianceReport } from "../data/processors/workoutCompliance.js";
@@ -269,6 +276,94 @@ export async function runDailyAnalysis(
     );
   }
 
+  // ── Goal milestones ─────────────────────────────────────────────────────────
+  // daily.ts is the sole writer of goal_milestones.status (blockSummary.ts
+  // owns .checkpoints) — partial .update() calls only, so the two writers
+  // never clobber each other's column on a block-boundary day.
+  let milestoneProgress: MilestoneProgress[] | null = null;
+  try {
+    const { data: milestoneRows } = await db
+      .from("goal_milestones")
+      .select(
+        "id, athlete_id, metric_key, description, source_goal_text, baseline_value, baseline_date, target_value, target_date, status, checkpoints",
+      )
+      .eq("athlete_id", athleteId)
+      .eq("status", "active");
+
+    const milestones: MilestoneRow[] = (
+      (milestoneRows ?? []) as Record<string, unknown>[]
+    ).map((row) => ({
+      id: row.id as string,
+      athleteId: row.athlete_id as string,
+      metricKey: row.metric_key as MilestoneRow["metricKey"],
+      description: row.description as string,
+      sourceGoalText: row.source_goal_text as string | null,
+      baselineValue: row.baseline_value as number,
+      baselineDate: row.baseline_date as string,
+      targetValue: row.target_value as number,
+      targetDate: row.target_date as string,
+      status: row.status as MilestoneRow["status"],
+      checkpoints: (row.checkpoints as MilestoneRow["checkpoints"]) ?? [],
+    }));
+
+    if (milestones.length) {
+      // asOfDate: today — required, never defaulted. The reverted version's
+      // exact bug was defaulting this to blockStartDate.
+      const { progress, issues } = evaluateGoalHealth(
+        profile,
+        milestones,
+        activities,
+        today,
+      );
+      milestoneProgress = progress;
+
+      for (const issue of issues) {
+        if (issue.type === "achieved" || issue.type === "missed") {
+          await db
+            .from("goal_milestones")
+            .update({ status: issue.type, updated_at: new Date().toISOString() })
+            .eq("id", issue.milestoneId)
+            .eq("status", "active");
+          console.log(`[daily] Milestone ${issue.type}: ${issue.description}`);
+        }
+      }
+
+      const { blockStart } = computeCurrentBlockBounds(
+        profile.cycleStartDate,
+        today,
+      );
+      const { data: blockPrescriptions } = await db
+        .from("prescribed_workouts")
+        .select("workout_date, sport, duration_min, intensity")
+        .eq("athlete_id", athleteId)
+        .gte("workout_date", blockStart)
+        .lte("workout_date", today);
+
+      const blockComplianceSoFar = calculateBlockCompliance(
+        blockStart,
+        (blockPrescriptions ?? []) as {
+          workout_date: string;
+          sport: string | null;
+          duration_min: number | null;
+          intensity: string | null;
+        }[],
+        activities,
+      ).filter((w) => w.weekNumber <= metrics.cycleWeekNumber);
+
+      const gate = evaluateLoadGate({
+        blockComplianceSoFar,
+        hrvTrend: metrics.hrvTrend,
+        recoveryFlags: recovery.flags,
+        isRecoveryWeek: metrics.cycleWeekType === "recovery",
+      });
+      console.log(
+        `[daily] Goal load gate: ${gate.passed ? "passed" : "failed"}${gate.reasons.length ? ` (${gate.reasons.join(", ")})` : ""}`,
+      );
+    }
+  } catch (err) {
+    console.warn("[daily] Goal milestone evaluation failed (non-fatal):", err);
+  }
+
   // ── Coach Agent ────────────────────────────────────────────────────────────
   // If a prescription already exists for today (e.g. confirmed earlier via
   // chat), surface it so the coach agent preserves it instead of silently
@@ -294,6 +389,7 @@ export async function runDailyAnalysis(
     upcomingWorkouts,
     compliance,
     existingPlan,
+    milestoneProgress,
   });
   console.log(
     `[daily] Workout: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,

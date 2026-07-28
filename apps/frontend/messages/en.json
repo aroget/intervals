@@ -62,6 +62,10 @@
     },
     "progress": {
       "title": "SPORT PROGRESS"
+    },
+    "goals": {
+      "title": "GOAL MILESTONES",
+      "noData": "No active goal milestones yet — ask your coach in chat to set one."
     }
   },
   "workoutForm": {
