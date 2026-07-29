@@ -5,6 +5,7 @@ import {
 } from "./prompt.js";
 import { RecoveryOutputSchema, type RecoveryOutput } from "./schema.js";
 import type { ComputedMetrics } from "../../types.js";
+import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
 
 /**
  * Recovery Analysis Agent.
@@ -23,6 +24,7 @@ export async function runRecoveryAgent(
   today: string = new Date().toISOString().slice(0, 10),
   yesterdayActivity?: YesterdayActivity | null,
   coachingNotes?: string | null,
+  recoveryPatterns?: RecoveryPattern[],
 ): Promise<RecoveryOutput> {
   return structured(
     [
@@ -34,6 +36,7 @@ export async function runRecoveryAgent(
           today,
           yesterdayActivity,
           coachingNotes,
+          recoveryPatterns,
         ),
       },
     ],

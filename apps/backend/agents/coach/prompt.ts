@@ -2,6 +2,7 @@ import type { AthleteProfile, ComputedMetrics, Activity } from "../../types.js";
 import type { RecoveryOutput } from "../recovery/schema.js";
 import type { ComplianceReport } from "../../data/processors/workoutCompliance.js";
 import type { MilestoneProgress } from "../../data/processors/goalHealth.js";
+import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
 
 interface PlannedWorkout {
   date: string;
@@ -78,6 +79,7 @@ export function buildCoachUserPrompt(params: {
     structure?: string | null;
   } | null;
   milestoneProgress?: MilestoneProgress[] | null;
+  recoveryPatterns?: RecoveryPattern[] | null;
 }): string {
   const {
     metrics,
@@ -89,6 +91,7 @@ export function buildCoachUserPrompt(params: {
     compliance,
     existingPlan,
     milestoneProgress,
+    recoveryPatterns,
   } = params;
   const maxMinutes = metrics.todayMaxHours * 60;
 
@@ -151,6 +154,13 @@ This is informational context only — it does NOT override CORE COACHING RULES 
 `
       : "";
 
+  const recoveryPatternsSection = recoveryPatterns?.length
+    ? `
+KNOWN RECOVERY PATTERNS FOR THIS ATHLETE (measured from their own history — weigh these over the generic weekly hard-session caps and spacing rules above where they conflict):
+${recoveryPatterns.map((p) => `  - ${p.description} (confidence: ${Math.round(p.confidence * 100)}%)`).join("\n")}
+`
+    : "";
+
   return `Prescribe today's workout based on the athlete's readiness and training context.
 
 Today: ${today}
@@ -181,6 +191,7 @@ Athlete is training ${metrics.trainingQuality.score >= 80 ? "excellently" : metr
   Summary: ${recovery.summary}
   Recommendation: ${recovery.recommendation}
   Flags: ${recovery.flags.length ? recovery.flags.join(", ") : "none"}
+${recoveryPatternsSection}
 
 TRAINING CYCLE:
   Week ${metrics.cycleWeekNumber}/4 — ${metrics.cycleWeekType} phase

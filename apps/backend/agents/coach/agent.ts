@@ -5,6 +5,7 @@ import type { AthleteProfile, ComputedMetrics, Activity } from "../../types.js";
 import type { RecoveryOutput } from "../recovery/schema.js";
 import type { ComplianceReport } from "../../data/processors/workoutCompliance.js";
 import type { MilestoneProgress } from "../../data/processors/goalHealth.js";
+import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
 
 /**
  * Coach Agent.
@@ -33,6 +34,7 @@ export async function runCoachAgent(params: {
     structure?: string | null;
   } | null;
   milestoneProgress?: MilestoneProgress[] | null;
+  recoveryPatterns?: RecoveryPattern[] | null;
 }): Promise<CoachOutput> {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
 
@@ -60,6 +62,7 @@ export async function runCoachAgent(params: {
           compliance: params.compliance,
           existingPlan: params.existingPlan,
           milestoneProgress: params.milestoneProgress,
+          recoveryPatterns: params.recoveryPatterns,
         }),
       },
     ],

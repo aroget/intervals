@@ -40,6 +40,57 @@ import type { Activity, AthleteProfile, ComputedMetrics } from "../types.js";
 // scoping this to just the current block would usually be too sparse.
 const RECOVERY_PATTERN_WINDOW_DAYS = 90;
 
+// The numeric field each recovery-pattern type's "how much is this costing the
+// athlete" value lives under, and how much it must move to count as a real
+// change rather than noise. For all three, a LOWER value means the athlete is
+// recovering faster / tolerating load better — never invert this per type.
+const PATTERN_TREND_FIELDS: Record<string, { field: string; epsilon: number }> = {
+  hrv_after_key_sessions: { field: "avgDrop", epsilon: 2 },
+  recovery_days_needed: { field: "avgDays", epsilon: 0.5 },
+  back_to_back_tolerance: { field: "avgHrvDrop", epsilon: 2 },
+};
+
+/**
+ * Enriches each current-block recovery pattern with `previousValue`/`delta`/
+ * `trend` diffed against the same pattern type from the prior block, so
+ * block-over-block adaptation ("recovering faster than 3 months ago") is a
+ * stored fact rather than something an LLM has to infer from raw arrays.
+ */
+function withBlockOverBlockTrend(
+  current: RecoveryPattern[],
+  previous: RecoveryPattern[],
+): RecoveryPattern[] {
+  return current.map((pattern) => {
+    const fieldInfo = PATTERN_TREND_FIELDS[pattern.type];
+    const prevPattern = previous.find((p) => p.type === pattern.type);
+    if (!fieldInfo || !prevPattern) return pattern;
+
+    const currentValue = pattern.data[fieldInfo.field] as number | undefined;
+    const previousValue = prevPattern.data[fieldInfo.field] as
+      | number
+      | undefined;
+    if (currentValue == null || previousValue == null) return pattern;
+
+    const delta = currentValue - previousValue;
+    const trend: "improving" | "stable" | "worse" =
+      delta < -fieldInfo.epsilon
+        ? "improving"
+        : delta > fieldInfo.epsilon
+          ? "worse"
+          : "stable";
+
+    return {
+      ...pattern,
+      data: {
+        ...pattern.data,
+        previousValue,
+        delta: Math.round(delta * 10) / 10,
+        trend,
+      },
+    };
+  });
+}
+
 const MODEL = process.env.LLM_MODEL ?? "gpt-4o-mini";
 const ATHLETE_ID = process.env.INTERVALS_ATHLETE_ID!;
 const BLOCK_DAYS = 28;
@@ -151,10 +202,21 @@ WEEK-BY-WEEK:
 ${weeksText}
 ${
   recoveryPatterns.length
-    ? `\nRECOVERY-ADAPTATION PATTERNS (detected over the trailing ${RECOVERY_PATTERN_WINDOW_DAYS} days, not just this block):\n${recoveryPatterns.map((p) => `  - ${p.description} (confidence: ${Math.round(p.confidence * 100)}%)`).join("\n")}\n`
+    ? `\nRECOVERY-ADAPTATION PATTERNS (detected over the trailing ${RECOVERY_PATTERN_WINDOW_DAYS} days, not just this block):\n${recoveryPatterns
+        .map((p) => {
+          const trend = p.data.trend as string | undefined;
+          const trendText =
+            trend && trend !== "stable"
+              ? ` [${trend} vs previous block: was ${p.data.previousValue}, now ${p.data[PATTERN_TREND_FIELDS[p.type]?.field ?? ""]}]`
+              : trend === "stable"
+                ? ` [stable vs previous block]`
+                : "";
+          return `  - ${p.description} (confidence: ${Math.round(p.confidence * 100)}%)${trendText}`;
+        })
+        .join("\n")}\n`
     : ""
 }
-Write a short narrative summary (4-6 sentences, plain text, no markdown) of how this training block went: notable trends in load and quality, whether the week-to-week ramp matched the intended week types (base/build/peak/recovery), adherence to the athlete's plan/goals, and — if recovery-adaptation patterns are listed above — what they suggest about how the athlete is currently adapting to training stress. Be factual and specific to the numbers above — do not invent data.`;
+Write a short narrative summary (4-6 sentences, plain text, no markdown) of how this training block went: notable trends in load and quality, whether the week-to-week ramp matched the intended week types (base/build/peak/recovery), adherence to the athlete's plan/goals, and — if recovery-adaptation patterns are listed above — what they suggest about how the athlete is currently adapting to training stress (explicitly call out any block-over-block trend shown in brackets). Be factual and specific to the numbers above — do not invent data.`;
 
   return chat(
     [
@@ -226,23 +288,39 @@ export async function runBlockSummary(
 
   // Activities within the block. loadActivities computes `since = asOf - daysBack`,
   // so daysBack = BLOCK_DAYS - 1 anchored at blockEnd yields exactly blockStart.
-  const [allActivities, { data: tqRows }, recoveryWellness, recoveryActivities] =
-    await Promise.all([
-      loadActivities(athleteId, BLOCK_DAYS - 1, blockEnd),
-      db
-        .from("daily_analyses")
-        .select("analysis_date, training_quality")
-        .eq("athlete_id", athleteId)
-        .gte("analysis_date", blockStart)
-        .lte("analysis_date", blockEnd)
-        .order("analysis_date", { ascending: true }),
-      loadWellness(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
-      loadActivities(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
-    ]);
-
-  const recoveryPatterns: RecoveryPattern[] = analyzeAllRecoveryPatterns(
+  const [
+    allActivities,
+    { data: tqRows },
     recoveryWellness,
     recoveryActivities,
+    { data: previousBlockRow },
+  ] = await Promise.all([
+    loadActivities(athleteId, BLOCK_DAYS - 1, blockEnd),
+    db
+      .from("daily_analyses")
+      .select("analysis_date, training_quality")
+      .eq("athlete_id", athleteId)
+      .gte("analysis_date", blockStart)
+      .lte("analysis_date", blockEnd)
+      .order("analysis_date", { ascending: true }),
+    loadWellness(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
+    loadActivities(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
+    db
+      .from("block_summaries")
+      .select("recovery_patterns")
+      .eq("athlete_id", athleteId)
+      .lt("cycle_start_date", blockStart)
+      .order("cycle_start_date", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  const previousRecoveryPatterns =
+    (previousBlockRow?.recovery_patterns as RecoveryPattern[] | null) ?? [];
+
+  const recoveryPatterns: RecoveryPattern[] = withBlockOverBlockTrend(
+    analyzeAllRecoveryPatterns(recoveryWellness, recoveryActivities),
+    previousRecoveryPatterns,
   );
   console.log(
     `[blockSummary] Recovery patterns detected: ${recoveryPatterns.length ? recoveryPatterns.map((p) => p.type).join(", ") : "none"}`,

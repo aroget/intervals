@@ -7,6 +7,10 @@ import { db } from "../db/client.js";
 import { loadProfile, loadWellness, loadActivities } from "../db/loaders.js";
 import { buildComputedMetrics } from "../data/processors/readiness.js";
 import { buildComplianceReport } from "../data/processors/workoutCompliance.js";
+import {
+  analyzeAllRecoveryPatterns,
+  type RecoveryPattern,
+} from "../data/processors/recoveryPatterns.js";
 import { fromActivityRow } from "../data/intervals/mapper.js";
 import { calculateBlockCompliance } from "../data/processors/weeklyCompliance.js";
 import {
@@ -114,7 +118,7 @@ export async function runDailyAnalysis(
 
   const [profile, logs, activities] = await Promise.all([
     cachedProfile ? Promise.resolve(cachedProfile) : loadProfile(athleteId),
-    loadWellness(athleteId, 60),
+    loadWellness(athleteId, 90),
     loadActivities(athleteId, 90),
   ]);
 
@@ -135,6 +139,18 @@ export async function runDailyAnalysis(
   console.log(
     `[daily] Readiness: ${metrics.readinessScore}/100 | TSB: ${metrics.tsb} | Week ${metrics.cycleWeekNumber} (${metrics.cycleWeekType})`,
   );
+
+  // ── Recovery-adaptation patterns (this athlete's measured HRV/recovery
+  // history, same detectors blockSummary.ts uses monthly) ───────────────────
+  const recoveryPatterns: RecoveryPattern[] = analyzeAllRecoveryPatterns(
+    logs,
+    activities,
+  );
+  if (recoveryPatterns.length) {
+    console.log(
+      `[daily] Recovery patterns: ${recoveryPatterns.map((p) => p.type).join(", ")}`,
+    );
+  }
 
   // ── Yesterday's activity (for recovery context) ───────────────────────────
   const yesterday = new Date(today);
@@ -204,6 +220,7 @@ export async function runDailyAnalysis(
           }
         : null,
       profile.coachingNotes,
+      recoveryPatterns,
     );
     console.log(
       `[daily] Recovery: ${recovery.readiness} (confidence: ${recovery.confidence})`,
@@ -390,6 +407,7 @@ export async function runDailyAnalysis(
     compliance,
     existingPlan,
     milestoneProgress,
+    recoveryPatterns,
   });
   console.log(
     `[daily] Workout: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,

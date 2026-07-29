@@ -1,4 +1,5 @@
 import type { ComputedMetrics } from "../../types.js";
+import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
 
 export function buildRecoverySystemPrompt(): string {
   return `You are a sports science recovery analyst. Your role is to interpret pre-computed fitness metrics and provide a clear, evidence-based recovery assessment.
@@ -23,6 +24,7 @@ export function buildRecoveryUserPrompt(
   today: string,
   yesterdayActivity?: YesterdayActivityParam | null,
   coachingNotes?: string | null,
+  recoveryPatterns?: RecoveryPattern[],
 ): string {
   const yesterdaySection = yesterdayActivity
     ? `Yesterday's session: ${yesterdayActivity.sport ?? "unknown"} · ${Math.round((yesterdayActivity.durationSecs ?? 0) / 60)} min · TSS ${yesterdayActivity.tss ?? "N/A"} · IF ${yesterdayActivity.intensityFactor?.toFixed(2) ?? "N/A"} · Avg HR ${yesterdayActivity.avgHr ?? "N/A"} bpm`
@@ -30,6 +32,10 @@ export function buildRecoveryUserPrompt(
 
   const notesSection = coachingNotes
     ? `\n\nATHLETE COACHING NOTES (always consider these):\n${coachingNotes}`
+    : "";
+
+  const recoveryPatternsSection = recoveryPatterns?.length
+    ? `\n\nKNOWN RECOVERY PATTERNS FOR THIS ATHLETE (measured from their own history — weigh these over generic assumptions):\n${recoveryPatterns.map((p) => `  - ${p.description} (confidence: ${Math.round(p.confidence * 100)}%)`).join("\n")}`
     : "";
 
   return `Analyze today's recovery status and return a JSON assessment.
@@ -54,7 +60,7 @@ Readiness interpretation guide:
   0–29   → rest     (rest or very light activity only)
 
 Current readiness: ${metrics.readinessScore} → ${getReadinessCategory(metrics.readinessScore)}
-${yesterdaySection}${notesSection}
+${yesterdaySection}${notesSection}${recoveryPatternsSection}
 
 Return a JSON object with this exact shape:
 {
