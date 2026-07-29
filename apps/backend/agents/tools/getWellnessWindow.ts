@@ -1,7 +1,6 @@
-import { db } from "../../db/client.js";
 import type { AgentTool } from "../llm/types.js";
 import type { WellnessLog } from "../../types.js";
-import { fromWellnessRow } from "../../data/intervals/mapper.js";
+import { loadWellness } from "../../db/loaders.js";
 
 export const getWellnessWindow: AgentTool<
   { days: number; athleteId: string },
@@ -22,16 +21,6 @@ export const getWellnessWindow: AgentTool<
     required: ["athleteId", "days"],
   },
   async execute({ athleteId, days }) {
-    const since = new Date();
-    since.setDate(since.getDate() - Math.min(days, 90));
-    const { data, error } = await db
-      .from("wellness_logs")
-      .select("*")
-      .eq("athlete_id", athleteId)
-      .gte("log_date", since.toISOString().slice(0, 10))
-      .order("log_date", { ascending: true });
-
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => fromWellnessRow(r));
+    return loadWellness(athleteId, Math.min(days, 90));
   },
 };

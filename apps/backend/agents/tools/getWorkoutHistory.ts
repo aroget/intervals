@@ -1,7 +1,6 @@
-import { db } from "../../db/client.js";
 import type { AgentTool } from "../llm/types.js";
 import type { Activity } from "../../types.js";
-import { fromActivityRow } from "../../data/intervals/mapper.js";
+import { loadActivities } from "../../db/loaders.js";
 
 export const getWorkoutHistory: AgentTool<
   { athleteId: string; days?: number; sport?: string },
@@ -26,20 +25,11 @@ export const getWorkoutHistory: AgentTool<
     required: ["athleteId"],
   },
   async execute({ athleteId, days = 30, sport }) {
-    const since = new Date();
-    since.setDate(since.getDate() - Math.min(days, 365));
-
-    let query = db
-      .from("activities")
-      .select("*")
-      .eq("athlete_id", athleteId)
-      .gte("activity_date", since.toISOString().slice(0, 10))
-      .order("activity_date", { ascending: false });
-
-    if (sport) query = query.eq("sport", sport.toLowerCase());
-
-    const { data, error } = await query;
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => fromActivityRow(r));
+    const activities = await loadActivities(athleteId, Math.min(days, 365));
+    const filtered = sport
+      ? activities.filter((a) => a.sport === sport.toLowerCase())
+      : activities;
+    // loadActivities sorts ascending; this tool's contract is most-recent-first.
+    return filtered.slice().reverse();
   },
 };
