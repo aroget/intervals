@@ -1,10 +1,16 @@
 import { db } from "./client.js";
-import type { Activity, AthleteProfile, WellnessLog } from "../types.js";
+import type {
+  Activity,
+  AthleteProfile,
+  WellnessLog,
+  PrescribedWorkout,
+} from "../types.js";
 import type { EnrichedInterval } from "../data/intervals/processor.js";
 import {
   fromActivityRow,
   fromWellnessRow,
   fromIntervalRow,
+  fromPrescribedWorkoutRow,
 } from "../data/intervals/mapper.js";
 
 export async function loadProfile(athleteId: string): Promise<AthleteProfile> {
@@ -77,6 +83,45 @@ export async function loadActivities(
     .gte("activity_date", since.toISOString().slice(0, 10))
     .order("activity_date", { ascending: true });
   return (data ?? []).map((r: any) => fromActivityRow(r));
+}
+
+/**
+ * Load prescribed workouts for an athlete — the single source of truth for
+ * every consumer (chat context, tools, compliance analysis, block summaries)
+ * so nobody hand-rolls a `.select(...)` column list that's missing fields
+ * (e.g. `structure`/`rationale`) another consumer already needs.
+ *
+ * @param opts.from  Earliest workout_date to include (YYYY-MM-DD), inclusive.
+ * @param opts.to    Latest workout_date to include (YYYY-MM-DD), inclusive.
+ * @param opts.daysBack  Alternative to `from`: look back this many days from
+ *                       `opts.asOf` (or today). Ignored if `from` is given.
+ * @param opts.asOf  Reference date for `daysBack`. Defaults to today.
+ */
+export async function loadPrescribedWorkouts(
+  athleteId: string,
+  opts: { from?: string; to?: string; daysBack?: number; asOf?: string } = {},
+): Promise<PrescribedWorkout[]> {
+  const { from, to, daysBack, asOf } = opts;
+
+  let query = db.from("prescribed_workouts").select("*").eq("athlete_id", athleteId);
+
+  if (from) {
+    query = query.gte("workout_date", from);
+  } else if (daysBack != null) {
+    const since = asOf ? new Date(asOf) : new Date();
+    since.setDate(since.getDate() - daysBack);
+    query = query.gte("workout_date", since.toISOString().slice(0, 10));
+  }
+  if (to) query = query.lte("workout_date", to);
+
+  const { data, error } = await query.order("workout_date", {
+    ascending: true,
+  });
+  if (error) throw new Error(error.message);
+
+  return ((data ?? []) as Record<string, unknown>[]).map(
+    fromPrescribedWorkoutRow,
+  );
 }
 
 /**

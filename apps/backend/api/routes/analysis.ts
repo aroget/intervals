@@ -17,6 +17,7 @@ import {
   loadActivities,
   loadWellness,
   loadActivityIntervals,
+  loadPrescribedWorkouts,
 } from "../../db/loaders.js";
 import { analyzeAllRecoveryPatterns } from "../../data/processors/recoveryPatterns.js";
 import { predictTomorrowReadiness } from "../../data/processors/readinessPrediction.js";
@@ -641,17 +642,9 @@ analysis.get("/:athleteId/readiness-prediction", async (c) => {
 analysis.get("/:athleteId/compliance-frictions", async (c) => {
   const athleteId = c.req.param("athleteId");
   const days = parseInt(c.req.query("days") ?? "28", 10);
-  const since = new Date(Date.now() - days * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
 
-  const [{ data: workouts }, activities] = await Promise.all([
-    db
-      .from("prescribed_workouts")
-      .select("workout_date, sport, duration_min, intensity, session_type")
-      .eq("athlete_id", athleteId)
-      .gte("workout_date", since)
-      .order("workout_date", { ascending: true }),
+  const [workouts, activities] = await Promise.all([
+    loadPrescribedWorkouts(athleteId, { daysBack: days }),
     loadActivities(athleteId, days),
   ]);
 

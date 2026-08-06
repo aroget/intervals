@@ -25,7 +25,11 @@ import { getComplianceFrictions } from "../tools/getComplianceFrictions.js";
 import { proposeMilestones } from "../tools/proposeMilestones.js";
 import { getGoalProgress } from "../tools/getGoalProgress.js";
 import { db } from "../../db/client.js";
-import { loadProfile, loadActivities } from "../../db/loaders.js";
+import {
+  loadProfile,
+  loadActivities,
+  loadPrescribedWorkouts,
+} from "../../db/loaders.js";
 import {
   evaluateGoalHealth,
   type MilestoneRow,
@@ -175,13 +179,7 @@ async function buildScheduleContext(athleteId: string): Promise<string> {
   const since14Str = since14.toISOString().slice(0, 10);
 
   const [prescribedRes, activitiesRes] = await Promise.allSettled([
-    db
-      .from("prescribed_workouts")
-      .select("workout_date, sport, duration_min, intensity")
-      .eq("athlete_id", athleteId)
-      .gte("workout_date", today)
-      .lte("workout_date", in7Str)
-      .order("workout_date", { ascending: true }),
+    loadPrescribedWorkouts(athleteId, { from: today, to: in7Str }),
     db
       .from("activities")
       .select(
@@ -195,16 +193,23 @@ async function buildScheduleContext(athleteId: string): Promise<string> {
 
   const lines: string[] = [];
 
-  if (
-    prescribedRes.status === "fulfilled" &&
-    prescribedRes.value.data?.length
-  ) {
+  if (prescribedRes.status === "fulfilled" && prescribedRes.value.length) {
     lines.push("PRESCRIBED WORKOUTS (next 7 days):");
-    for (const w of prescribedRes.value.data as Record<string, unknown>[]) {
+    for (const w of prescribedRes.value) {
+      const isToday = w.workoutDate === today;
       lines.push(
-        `  ${w.workout_date}: ${w.duration_min}min ${w.sport} (${w.intensity})`,
+        `  ${w.workoutDate}${isToday ? " [TODAY]" : ""}: ${w.durationMin}min ${w.sport} (${w.intensity})`,
       );
+      if (w.structure) {
+        lines.push(`    Structure:\n${w.structure.split("\n").map((l) => `      ${l}`).join("\n")}`);
+      }
+      if (w.rationale) {
+        lines.push(`    Rationale: ${w.rationale}`);
+      }
     }
+    lines.push(
+      "  NOTE: The structure/rationale above (especially for [TODAY]) is the Coach Agent's already-generated, already-shown-to-the-athlete plan. Do not invent a different structure or intervals when discussing this session — reference and explain THIS plan. Only propose a change via regenerateWorkout if the athlete asks for or clearly needs an adjustment.",
+    );
   }
 
   if (

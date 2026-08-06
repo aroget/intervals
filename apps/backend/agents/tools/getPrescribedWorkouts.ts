@@ -1,4 +1,4 @@
-import { db } from "../../db/client.js";
+import { loadPrescribedWorkouts } from "../../db/loaders.js";
 import type { AgentTool } from "../llm/types.js";
 
 interface WorkoutSummary {
@@ -6,6 +6,7 @@ interface WorkoutSummary {
   sport: string | null;
   durationMin: number | null;
   intensity: string | null;
+  structure: string | null;
   rationale: string | null;
   periodizationPhase: string | null;
   completed: boolean;
@@ -30,31 +31,22 @@ export const getPrescribedWorkouts: AgentTool<
     required: ["athleteId"],
   },
   async execute({ athleteId, days = 14 }) {
-    const since = new Date();
-    since.setDate(since.getDate() - Math.min(days, 60));
-
-    const { data, error } = await db
-      .from("prescribed_workouts")
-      .select(
-        "workout_date, sport, duration_min, intensity, rationale, agent_output, completed",
-      )
-      .eq("athlete_id", athleteId)
-      .gte("workout_date", since.toISOString().slice(0, 10))
-      .order("workout_date", { ascending: false });
-
-    if (error) throw new Error(error.message);
-
-    return ((data ?? []) as Record<string, unknown>[]).map((row) => {
-      const out = (row.agent_output as Record<string, unknown>) ?? {};
-      return {
-        workoutDate: row.workout_date as string,
-        sport: row.sport as string | null,
-        durationMin: row.duration_min as number | null,
-        intensity: row.intensity as string | null,
-        rationale: row.rationale as string | null,
-        periodizationPhase: (out.periodizationPhase as string) ?? null,
-        completed: row.completed as boolean,
-      };
+    const workouts = await loadPrescribedWorkouts(athleteId, {
+      daysBack: Math.min(days, 60),
     });
+
+    return workouts
+      .map((w) => ({
+        workoutDate: w.workoutDate,
+        sport: w.sport,
+        durationMin: w.durationMin,
+        intensity: w.intensity,
+        structure: w.structure,
+        rationale: w.rationale,
+        periodizationPhase:
+          (w.agentOutput?.periodizationPhase as string) ?? null,
+        completed: w.completed,
+      }))
+      .reverse(); // loader returns ascending; this tool has always returned newest-first
   },
 };

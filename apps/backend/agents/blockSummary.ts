@@ -14,7 +14,12 @@
  */
 import "dotenv/config";
 import { db } from "../db/client.js";
-import { loadProfile, loadActivities, loadWellness } from "../db/loaders.js";
+import {
+  loadProfile,
+  loadActivities,
+  loadWellness,
+  loadPrescribedWorkouts,
+} from "../db/loaders.js";
 import { chat } from "./llm/adapter.js";
 import {
   analyzeAllRecoveryPatterns,
@@ -432,12 +437,10 @@ export async function runBlockSummary(
     );
 
     if (milestones.length) {
-      const { data: blockPrescriptions } = await db
-        .from("prescribed_workouts")
-        .select("workout_date, sport, duration_min, intensity")
-        .eq("athlete_id", athleteId)
-        .gte("workout_date", blockStart)
-        .lte("workout_date", blockEnd);
+      const blockPrescriptions = await loadPrescribedWorkouts(athleteId, {
+        from: blockStart,
+        to: blockEnd,
+      });
 
       const { data: blockEndAnalysis } = await db
         .from("daily_analyses")
@@ -455,12 +458,7 @@ export async function runBlockSummary(
 
       const blockComplianceReports = calculateBlockCompliance(
         blockStart,
-        (blockPrescriptions ?? []) as {
-          workout_date: string;
-          sport: string | null;
-          duration_min: number | null;
-          intensity: string | null;
-        }[],
+        blockPrescriptions,
         blockActivities,
       );
 

@@ -2,8 +2,7 @@
  * Tool: getComplianceFrictions
  * Detects patterns in workout compliance issues
  */
-import { db } from "../../db/client.js";
-import { loadActivities } from "../../db/loaders.js";
+import { loadActivities, loadPrescribedWorkouts } from "../../db/loaders.js";
 import { detectAllComplianceFrictions } from "../../data/processors/complianceFriction.js";
 import type { AgentTool } from "../llm/types.js";
 
@@ -23,18 +22,8 @@ export const getComplianceFrictions: AgentTool<{ athleteId: string }, string> =
       required: ["athleteId"],
     },
     async execute({ athleteId }) {
-      // Get last 28 days
-      const since = new Date();
-      since.setDate(since.getDate() - 28);
-      const sinceStr = since.toISOString().slice(0, 10);
-
-      const [{ data: workouts }, activities] = await Promise.all([
-        db
-          .from("prescribed_workouts")
-          .select("workout_date, sport, duration_min, intensity, session_type")
-          .eq("athlete_id", athleteId)
-          .gte("workout_date", sinceStr)
-          .order("workout_date", { ascending: true }),
+      const [workouts, activities] = await Promise.all([
+        loadPrescribedWorkouts(athleteId, { daysBack: 28 }),
         loadActivities(athleteId, 28),
       ]);
 

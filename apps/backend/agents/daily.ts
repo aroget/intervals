@@ -4,7 +4,12 @@
  */
 import "dotenv/config";
 import { db } from "../db/client.js";
-import { loadProfile, loadWellness, loadActivities } from "../db/loaders.js";
+import {
+  loadProfile,
+  loadWellness,
+  loadActivities,
+  loadPrescribedWorkouts,
+} from "../db/loaders.js";
 import { buildComputedMetrics } from "../data/processors/readiness.js";
 import { buildComplianceReport } from "../data/processors/workoutCompliance.js";
 import {
@@ -349,21 +354,14 @@ export async function runDailyAnalysis(
         profile.cycleStartDate,
         today,
       );
-      const { data: blockPrescriptions } = await db
-        .from("prescribed_workouts")
-        .select("workout_date, sport, duration_min, intensity")
-        .eq("athlete_id", athleteId)
-        .gte("workout_date", blockStart)
-        .lte("workout_date", today);
+      const blockPrescriptions = await loadPrescribedWorkouts(athleteId, {
+        from: blockStart,
+        to: today,
+      });
 
       const blockComplianceSoFar = calculateBlockCompliance(
         blockStart,
-        (blockPrescriptions ?? []) as {
-          workout_date: string;
-          sport: string | null;
-          duration_min: number | null;
-          intensity: string | null;
-        }[],
+        blockPrescriptions,
         activities,
       ).filter((w) => w.weekNumber <= metrics.cycleWeekNumber);
 

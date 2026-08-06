@@ -5,20 +5,11 @@
  */
 
 import { db } from "../../db/client.js";
-import { loadActivities } from "../../db/loaders.js";
+import { loadActivities, loadPrescribedWorkouts } from "../../db/loaders.js";
 import { getCyclePosition } from "./cycleTracker.js";
 import { calculateBlockCompliance } from "./weeklyCompliance.js";
 import { analyzeFitnessTrajectory } from "./fitnessTrajectory.js";
-import type { Activity } from "../../types.js";
-
-// Database row type (snake_case from Supabase)
-interface PrescribedWorkoutRow {
-  workout_date: string;
-  sport: string | null;
-  duration_min: number | null;
-  intensity: string | null;
-  session_type: string | null;
-}
+import type { Activity, PrescribedWorkout } from "../../types.js";
 
 export interface BlockAnalysisOptions {
   includeWorkouts?: boolean;
@@ -155,17 +146,12 @@ export async function getBlockAnalysis(
   );
 
   // Load workouts if needed
-  let workouts: PrescribedWorkoutRow[] = [];
+  let workouts: PrescribedWorkout[] = [];
   if (options.includeWorkouts || options.includeCompliance) {
-    const { data } = await db
-      .from("prescribed_workouts")
-      .select("*")
-      .eq("athlete_id", athleteId)
-      .gte("workout_date", blockStartStr)
-      .lte("workout_date", blockEndStr)
-      .order("workout_date");
-
-    workouts = (data ?? []) as PrescribedWorkoutRow[];
+    workouts = await loadPrescribedWorkouts(athleteId, {
+      from: blockStartStr,
+      to: blockEndStr,
+    });
   }
 
   // Build weeks with daily workouts
@@ -185,14 +171,14 @@ export async function getBlockAnalysis(
         dayDate.setDate(weekStart.getDate() + d);
         const dateStr = dayDate.toISOString().slice(0, 10);
 
-        const workoutRow = workouts.find((w) => w.workout_date === dateStr);
+        const workoutRow = workouts.find((w) => w.workoutDate === dateStr);
         const prescribed = workoutRow
           ? {
-              workoutDate: workoutRow.workout_date,
+              workoutDate: workoutRow.workoutDate,
               sport: workoutRow.sport,
-              durationMin: workoutRow.duration_min,
+              durationMin: workoutRow.durationMin,
               intensity: workoutRow.intensity,
-              sessionType: workoutRow.session_type,
+              sessionType: workoutRow.sessionType,
             }
           : null;
         const completed = blockActivities.filter(

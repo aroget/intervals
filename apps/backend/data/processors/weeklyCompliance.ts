@@ -3,7 +3,7 @@
  * Calculates completion rate, TSS compliance, and identifies patterns.
  */
 
-import type { Activity } from "../../types.js";
+import type { Activity, PrescribedWorkout } from "../../types.js";
 import { estimateTss } from "./workoutAdapter.js";
 
 export interface WeeklyComplianceReport {
@@ -21,13 +21,6 @@ export interface WeeklyComplianceReport {
   completedDates: string[];
   avgRpe: number | null;
   notes: string;
-}
-
-interface PrescribedWorkout {
-  workout_date: string;
-  sport: string | null;
-  duration_min: number | null;
-  intensity: string | null;
 }
 
 /**
@@ -56,7 +49,7 @@ export function calculateWeeklyCompliance(
 
   // Filter workouts and activities for this week
   const weekWorkouts = prescribedWorkouts.filter(
-    (w) => w.workout_date >= weekStartDate && w.workout_date <= weekEndStr,
+    (w) => w.workoutDate >= weekStartDate && w.workoutDate <= weekEndStr,
   );
   const weekActivities = activities.filter(
     (a) => a.activityDate >= weekStartDate && a.activityDate <= weekEndStr,
@@ -67,7 +60,7 @@ export function calculateWeeklyCompliance(
 
   // Match prescribed workouts to activities
   const activityDateSet = new Set(weekActivities.map((a) => a.activityDate));
-  const prescribedDates = weekWorkouts.map((w) => w.workout_date);
+  const prescribedDates = weekWorkouts.map((w) => w.workoutDate);
   const completedDates = prescribedDates.filter((date) =>
     activityDateSet.has(date),
   );

@@ -1,19 +1,15 @@
-export interface WorkoutPhase {
-  name: string;
-  durationMin: number;
-  description: string;
-  targetZone?: string;
-  targetPower?: string;
-  targetPace?: string;
-}
-
-export interface WorkoutStructure {
-  phases: WorkoutPhase[];
-  totalDurationMin: number;
-  warmupMin: number;
-  cooldownMin: number;
-}
-
+/**
+ * A workout prescribed by the Coach Agent for a specific date, as stored in
+ * `prescribed_workouts` and returned by `loadPrescribedWorkouts`.
+ *
+ * `structure` is the raw Intervals.icu workout code produced by the Coach
+ * Agent (see `CoachOutputSchema.workoutStructure` in agents/coach/schema.ts)
+ * — plain text like "- 15m 60-70% FTP\n\n4x\n- 15m 95-100% FTP", not a
+ * structured phases object. `agentOutput` is the full Coach Agent JSONB
+ * blob (sport, durationMin, workoutStructure, rationale, phases for
+ * charting, energySystem, etc.) — treat its shape as agent-defined and
+ * read from it defensively.
+ */
 export interface PrescribedWorkout {
   id: string;
   athleteId: string;
@@ -24,19 +20,9 @@ export interface PrescribedWorkout {
   sessionType: string | null; // key | endurance | recovery | rest
   hadDeviationFlag: boolean; // Was there a readiness warning?
   deviationSeverity: string | null; // moderate | major
-  structure: WorkoutStructure | null;
+  structure: string | null;
   rationale: string | null;
-  agentOutput: CoachAgentOutput;
+  agentOutput: Record<string, unknown> | null;
   modelUsed: string | null;
   completed: boolean;
-}
-
-export interface CoachAgentOutput {
-  sport: string;
-  durationMin: number;
-  intensity: "easy" | "moderate" | "hard" | "rest";
-  structure: WorkoutStructure;
-  rationale: string;
-  adjustmentsFromPlan: string[];
-  periodizationPhase: string;
 }

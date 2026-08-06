@@ -1,7 +1,7 @@
 /**
  * Compliance friction detection - identifies patterns in skipped/modified workouts
  */
-import type { Activity } from "../../types.js";
+import type { Activity, PrescribedWorkout } from "../../types.js";
 
 export interface ComplianceFriction {
   type: string;
@@ -11,14 +11,6 @@ export interface ComplianceFriction {
   data: Record<string, unknown>;
 }
 
-interface PrescribedWorkout {
-  workout_date: string;
-  sport: string;
-  duration_min: number;
-  intensity: string;
-  session_type?: string;
-}
-
 /**
  * Detects patterns in skipped key sessions
  */
@@ -26,11 +18,11 @@ export function detectSkippedKeySessions(
   prescribed: PrescribedWorkout[],
   completed: Activity[],
 ): ComplianceFriction | null {
-  const keySessions = prescribed.filter((p) => p.session_type === "key");
+  const keySessions = prescribed.filter((p) => p.sessionType === "key");
   if (keySessions.length < 4) return null; // Need at least 4 to establish pattern
 
   const skipped = keySessions.filter(
-    (p) => !completed.some((a) => a.activityDate === p.workout_date),
+    (p) => !completed.some((a) => a.activityDate === p.workoutDate),
   );
 
   const skipRate = skipped.length / keySessions.length;
@@ -77,9 +69,10 @@ export function detectSportAvoidance(
   const sportMap = new Map<string, { prescribed: number; completed: number }>();
 
   prescribed.forEach((p) => {
-    const existing = sportMap.get(p.sport) ?? { prescribed: 0, completed: 0 };
+    const sport = p.sport ?? "unknown";
+    const existing = sportMap.get(sport) ?? { prescribed: 0, completed: 0 };
     existing.prescribed += 1;
-    sportMap.set(p.sport, existing);
+    sportMap.set(sport, existing);
   });
 
   completed.forEach((a) => {
@@ -127,10 +120,11 @@ export function detectDurationReduction(
   const matches: { prescribed: number; actual: number }[] = [];
 
   prescribed.forEach((p) => {
-    const activity = completed.find((a) => a.activityDate === p.workout_date);
+    if (p.durationMin == null) return;
+    const activity = completed.find((a) => a.activityDate === p.workoutDate);
     if (activity?.durationSecs != null) {
       matches.push({
-        prescribed: p.duration_min * 60,
+        prescribed: p.durationMin * 60,
         actual: activity.durationSecs,
       });
     }
@@ -170,14 +164,14 @@ export function detectDayShifting(
   let totalMatched = 0;
 
   prescribed.forEach((p) => {
-    const exactMatch = completed.find((a) => a.activityDate === p.workout_date);
+    const exactMatch = completed.find((a) => a.activityDate === p.workoutDate);
     if (exactMatch) {
       totalMatched++;
       return;
     }
 
     // Check +/- 2 days
-    const pDate = new Date(p.workout_date);
+    const pDate = new Date(p.workoutDate);
     for (let offset = -2; offset <= 2; offset++) {
       if (offset === 0) continue;
       const checkDate = new Date(pDate);

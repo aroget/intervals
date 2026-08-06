@@ -3,7 +3,7 @@
  * Single source of truth for all field transformations.
  */
 import type { IntervalsActivity, IntervalsWellness } from "./client.js";
-import type { Activity, WellnessLog } from "../../types.js";
+import type { Activity, WellnessLog, PrescribedWorkout } from "../../types.js";
 import type { EnrichedInterval } from "./processor.js";
 import { normalizeSport } from "@intervals/shared/validators";
 
@@ -71,6 +71,26 @@ export function fromActivityRow(r: any): Activity {
     hrLoad: r.hr_load ?? null,
     powerLoad: r.power_load ?? null,
     efficiencyFactor: r.efficiency_factor ?? null,
+  };
+}
+
+/** Map database row (snake_case) → PrescribedWorkout type (camelCase) */
+export function fromPrescribedWorkoutRow(r: any): PrescribedWorkout {
+  return {
+    id: r.id,
+    athleteId: r.athlete_id,
+    workoutDate: r.workout_date,
+    sport: r.sport ?? null,
+    durationMin: r.duration_min ?? null,
+    intensity: r.intensity ?? null,
+    sessionType: r.session_type ?? null,
+    hadDeviationFlag: r.had_deviation_flag ?? false,
+    deviationSeverity: r.deviation_severity ?? null,
+    structure: r.structure ?? null,
+    rationale: r.rationale ?? null,
+    agentOutput: r.agent_output ?? null,
+    modelUsed: r.model_used ?? null,
+    completed: r.completed ?? false,
   };
 }
 

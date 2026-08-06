@@ -1,5 +1,10 @@
 import { db } from "../../db/client.js";
-import { loadProfile, loadWellness, loadActivities } from "../../db/loaders.js";
+import {
+  loadProfile,
+  loadWellness,
+  loadActivities,
+  loadPrescribedWorkouts,
+} from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
 import { runCoachAgent } from "../coach/agent.js";
 import { createPendingAction } from "./pendingActions.js";
@@ -23,43 +28,36 @@ export async function applyRegenerateWorkout({
   notes: string;
 }): Promise<string> {
   // Load profile, wellness, activities in parallel
-    const [profile, logs, activities, weekContextResult] = await Promise.all([
+    const weekFrom = (() => {
+      const d = new Date(date);
+      d.setDate(d.getDate() - 3);
+      return d.toISOString().slice(0, 10);
+    })();
+    const weekTo = (() => {
+      const d = new Date(date);
+      d.setDate(d.getDate() + 3);
+      return d.toISOString().slice(0, 10);
+    })();
+
+    const [profile, logs, activities, weekContext] = await Promise.all([
       loadProfile(athleteId),
       loadWellness(athleteId, 60, date),
       loadActivities(athleteId, 90, date),
       // Load the rest of the week for sport-rotation context (excluding the target date)
-      db
-        .from("prescribed_workouts")
-        .select("workout_date, sport, duration_min, intensity, agent_output")
-        .eq("athlete_id", athleteId)
-        .neq("workout_date", date)
-        .gte(
-          "workout_date",
-          (() => {
-            const d = new Date(date);
-            d.setDate(d.getDate() - 3);
-            return d.toISOString().slice(0, 10);
-          })(),
-        )
-        .lte(
-          "workout_date",
-          (() => {
-            const d = new Date(date);
-            d.setDate(d.getDate() + 3);
-            return d.toISOString().slice(0, 10);
-          })(),
-        )
-        .order("workout_date", { ascending: true }),
+      loadPrescribedWorkouts(athleteId, { from: weekFrom, to: weekTo }),
     ]);
 
-    const upcomingWorkouts = (weekContextResult.data ?? []).map((w: any) => ({
-      date: w.workout_date as string,
-      sport: w.sport as string,
-      durationMin: w.duration_min as number,
-      intensity: w.intensity as string,
-      periodizationPhase: (w.agent_output as { periodizationPhase?: string })
-        ?.periodizationPhase,
-    }));
+    const upcomingWorkouts = weekContext
+      .filter((w) => w.workoutDate !== date)
+      .map((w) => ({
+        date: w.workoutDate,
+        sport: w.sport as string,
+        durationMin: w.durationMin as number,
+        intensity: w.intensity as string,
+        periodizationPhase: w.agentOutput?.periodizationPhase as
+          | string
+          | undefined,
+      }));
 
     if (!profile.cycleStartDate) {
       throw new Error("Athlete profile missing cycle_start_date");
