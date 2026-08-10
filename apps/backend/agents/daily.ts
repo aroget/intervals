@@ -1,6 +1,18 @@
 /**
- * Daily orchestrator — runs Recovery Agent then Coach Agent.
- * Called by GitHub Actions cron or `pnpm analyze`.
+ * Daily orchestrator — runs Recovery Agent then Coach Agent to produce
+ * today's readiness analysis + prescribed workout.
+ *
+ * Called by: `pnpm analyze` (standalone), or via `runFullDailyCycle`
+ * (agents/dailyCycle.ts) — the canonical "sync then analyze" entry point
+ * used by `pnpm daily-cycle`/`morningsync`, `POST /sync`, and the
+ * daily-cycle GitHub Actions cron.
+ * Calls: runRecoveryAgent (recovery/agent.ts) → runCoachAgent (coach/agent.ts).
+ * Reads: athlete_profiles, wellness_logs, activities, daily_analyses,
+ *        prescribed_workouts, goal_milestones (status="active").
+ * Writes: daily_analyses (insert only — never updates an existing row),
+ *         prescribed_workouts (sole writer of everything except the
+ *         compliance-flag columns), goal_milestones.status (sole writer —
+ *         blockSummary.ts owns .checkpoints, see its header), agent_memories.
  */
 import "dotenv/config";
 import { db } from "../db/client.js";
@@ -9,6 +21,9 @@ import {
   loadWellness,
   loadActivities,
   loadPrescribedWorkouts,
+  loadDailyAnalyses,
+  loadDailyAnalysis,
+  loadGoalMilestones,
 } from "../db/loaders.js";
 import { buildComputedMetrics } from "../data/processors/readiness.js";
 import { buildComplianceReport } from "../data/processors/workoutCompliance.js";
@@ -27,7 +42,6 @@ import { runCoachAgent } from "./coach/agent.js";
 import { embed } from "./llm/adapter.js";
 import {
   evaluateGoalHealth,
-  type MilestoneRow,
   type MilestoneProgress,
 } from "../data/processors/goalHealth.js";
 import { evaluateLoadGate } from "../data/processors/loadGate.js";
@@ -77,21 +91,15 @@ export async function runDailyAnalysis(
   console.log(`[daily] Running analysis for ${athleteId} on ${today}`);
 
   // Idempotency check — check both tables independently
-  const [{ data: existingAnalysis }, { data: existingWorkout }] =
-    await Promise.all([
-      db
-        .from("daily_analyses")
-        .select("id, agent_output")
-        .eq("athlete_id", athleteId)
-        .eq("analysis_date", today)
-        .single(),
-      db
-        .from("prescribed_workouts")
-        .select("*")
-        .eq("athlete_id", athleteId)
-        .eq("workout_date", today)
-        .single(),
-    ]);
+  const [existingAnalysis, { data: existingWorkout }] = await Promise.all([
+    loadDailyAnalysis(athleteId, today),
+    db
+      .from("prescribed_workouts")
+      .select("*")
+      .eq("athlete_id", athleteId)
+      .eq("workout_date", today)
+      .single(),
+  ]);
 
   if (!force && existingAnalysis) {
     console.log(
@@ -106,10 +114,7 @@ export async function runDailyAnalysis(
     );
     await Promise.all([
       existingAnalysis
-        ? db
-            .from("daily_analyses")
-            .delete()
-            .eq("id", (existingAnalysis as { id: string }).id)
+        ? db.from("daily_analyses").delete().eq("id", existingAnalysis.id)
         : Promise.resolve(),
       existingWorkout
         ? db
@@ -172,17 +177,18 @@ export async function runDailyAnalysis(
     const twoWeeksAgo = new Date(today + "T00:00:00Z");
     twoWeeksAgo.setUTCDate(twoWeeksAgo.getUTCDate() - 14);
     const twoWeeksAgoStr = twoWeeksAgo.toISOString().slice(0, 10);
-    const { data: recentTq } = await db
-      .from("daily_analyses")
-      .select("analysis_date, training_quality")
-      .eq("athlete_id", athleteId)
-      .gte("analysis_date", twoWeeksAgoStr)
-      .lt("analysis_date", today)
-      .order("analysis_date", { ascending: true });
+    // Inclusive `to: today` is safe here — by this point in the function a
+    // daily_analyses row for `today` never exists yet (either it never did,
+    // or the force-flag branch above just deleted it).
+    const recentTq = await loadDailyAnalyses(athleteId, {
+      from: twoWeeksAgoStr,
+      to: today,
+      ascending: true,
+    });
 
-    const pastTqScores = (recentTq ?? [])
-      .map((r: any) => r.training_quality?.score)
-      .filter((s: any): s is number => typeof s === "number");
+    const pastTqScores = recentTq
+      .map((r) => (r.trainingQuality as { score?: number } | null)?.score)
+      .filter((s): s is number => typeof s === "number");
 
     trainingQuality = calculateTrainingQuality(
       activities,
@@ -209,7 +215,7 @@ export async function runDailyAnalysis(
     console.log(
       "[daily] Reusing existing recovery analysis, running coach only",
     );
-    recovery = existingAnalysis.agent_output as RecoveryOutput;
+    recovery = existingAnalysis.agentOutput as RecoveryOutput;
   } else {
     recovery = await runRecoveryAgent(
       metrics,
@@ -304,29 +310,9 @@ export async function runDailyAnalysis(
   // never clobber each other's column on a block-boundary day.
   let milestoneProgress: MilestoneProgress[] | null = null;
   try {
-    const { data: milestoneRows } = await db
-      .from("goal_milestones")
-      .select(
-        "id, athlete_id, metric_key, description, source_goal_text, baseline_value, baseline_date, target_value, target_date, status, checkpoints",
-      )
-      .eq("athlete_id", athleteId)
-      .eq("status", "active");
-
-    const milestones: MilestoneRow[] = (
-      (milestoneRows ?? []) as Record<string, unknown>[]
-    ).map((row) => ({
-      id: row.id as string,
-      athleteId: row.athlete_id as string,
-      metricKey: row.metric_key as MilestoneRow["metricKey"],
-      description: row.description as string,
-      sourceGoalText: row.source_goal_text as string | null,
-      baselineValue: row.baseline_value as number,
-      baselineDate: row.baseline_date as string,
-      targetValue: row.target_value as number,
-      targetDate: row.target_date as string,
-      status: row.status as MilestoneRow["status"],
-      checkpoints: (row.checkpoints as MilestoneRow["checkpoints"]) ?? [],
-    }));
+    const milestones = await loadGoalMilestones(athleteId, {
+      status: "active",
+    });
 
     if (milestones.length) {
       // asOfDate: today — required, never defaulted. The reverted version's
@@ -511,26 +497,20 @@ export async function replanWeekWorkouts(
     dates.push(d.toISOString().slice(0, 10));
   }
 
-  const [profile, logs, activities, { data: latestAnalysisRow }] =
-    await Promise.all([
-      loadProfile(athleteId),
-      loadWellness(athleteId, 60),
-      loadActivities(athleteId, 90),
-      db
-        .from("daily_analyses")
-        .select("agent_output")
-        .eq("athlete_id", athleteId)
-        .order("analysis_date", { ascending: false })
-        .limit(1)
-        .single(),
-    ]);
+  const [profile, logs, activities, recentAnalyses] = await Promise.all([
+    loadProfile(athleteId),
+    loadWellness(athleteId, 60),
+    loadActivities(athleteId, 90),
+    loadDailyAnalyses(athleteId, { limit: 1 }),
+  ]);
+  const latestAnalysis = recentAnalyses[0] ?? null;
 
   if (!profile.cycleStartDate) {
     throw new Error("Athlete profile missing cycle_start_date");
   }
 
-  const recoveryContext: RecoveryOutput = latestAnalysisRow?.agent_output
-    ? (latestAnalysisRow.agent_output as RecoveryOutput)
+  const recoveryContext: RecoveryOutput = latestAnalysis?.agentOutput
+    ? (latestAnalysis.agentOutput as RecoveryOutput)
     : {
         readiness: "moderate",
         summary: "Week replanned on athlete request.",

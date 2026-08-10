@@ -54,10 +54,19 @@ Multi-agent fitness coaching system built on Intervals.icu data with daily adapt
 
 **Agent flow**: `Intervals.icu sync → Processors (no LLM) → Recovery Agent → Coach Agent → Semantic memory`
 
+**For the full call graph** (which files call which, who reads/writes each table,
+every entry point, and a running list of known gaps) **see
+[`apps/backend/ARCHITECTURE.md`](../apps/backend/ARCHITECTURE.md)**. This
+section only covers the high-level shape — check that file before assuming
+how something is wired.
+
 **Automation schedule**:
 
-- **Daily 6am UTC**: Data sync (`pnpm sync`) — pulls latest from Intervals.icu
-- **Daily 6:30am UTC**: Daily analysis (`pnpm analyze`) — prescribes today's workout with fresh recovery data
+- **Daily 5am UTC**: `runFullDailyCycle()` (`pnpm daily-cycle`, via the
+  `daily-cycle` GitHub Actions workflow) — runs sync then analysis as one
+  job, so analysis only runs if sync actually succeeded. This replaced two
+  separate cron workflows fired 30 minutes apart with no dependency between
+  them; don't recreate that split.
 
 This architecture provides **daily adaptation**: today's workout always reflects current recovery status. No future prescriptions are generated - the system focuses on adapting to the athlete's actual state each morning.
 
@@ -70,7 +79,8 @@ This architecture provides **daily adaptation**: today's workout always reflects
 - `apps/backend/agents/coach/` — Workout Coach Agent
 - `apps/backend/agents/chat/` — Conversational Coach Agent
 - `apps/backend/agents/tools/` — shared DB-querying tools for agents
-- `apps/backend/agents/daily.ts` — daily orchestrator (entry: `pnpm analyze`)
+- `apps/backend/agents/daily.ts` — daily orchestrator (entry: `pnpm analyze`, or via `dailyCycle.ts` below)
+- `apps/backend/agents/dailyCycle.ts` — the ONE place that chains sync→analyze (entry: `pnpm daily-cycle`/`morningsync`, `POST /sync`, the `daily-cycle` cron). Don't re-chain `runSync`/`runDailyAnalysis` elsewhere.
 - `apps/backend/data/processors/` — deterministic metric computation (no LLM)
 - `apps/backend/data/sync/pipeline.ts` — Intervals.icu → Supabase sync (entry: `pnpm sync`)
 - `apps/backend/data/intervals/mapper.ts` — centralized data transformation (Intervals.icu ↔ DB)

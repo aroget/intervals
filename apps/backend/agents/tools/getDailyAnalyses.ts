@@ -1,4 +1,4 @@
-import { db } from "../../db/client.js";
+import { loadDailyAnalyses } from "../../db/loaders.js";
 import type { AgentTool } from "../llm/types.js";
 
 interface AnalysisSummary {
@@ -36,29 +36,27 @@ export const getDailyAnalyses: AgentTool<
     const since = new Date();
     since.setDate(since.getDate() - Math.min(days, 60));
 
-    const { data, error } = await db
-      .from("daily_analyses")
-      .select("analysis_date, readiness_score, hrv_trend, training_quality, agent_output")
-      .eq("athlete_id", athleteId)
-      .gte("analysis_date", since.toISOString().slice(0, 10))
-      .order("analysis_date", { ascending: false });
+    const rows = await loadDailyAnalyses(athleteId, {
+      from: since.toISOString().slice(0, 10),
+    });
 
-    if (error) throw new Error(error.message);
-
-    return ((data ?? []) as Record<string, unknown>[]).map((row) => {
-      const out = (row.agent_output as Record<string, unknown>) ?? {};
-      const tq = row.training_quality as { score?: number; label?: string; trend?: string } | null;
+    return rows.map((row) => {
+      const tq = row.trainingQuality as {
+        score?: number;
+        label?: string;
+        trend?: string;
+      } | null;
       return {
-        analysisDate: row.analysis_date as string,
-        readinessScore: row.readiness_score as number,
-        hrvTrend: row.hrv_trend as string | null,
+        analysisDate: row.analysisDate,
+        readinessScore: row.readinessScore,
+        hrvTrend: row.hrvTrend,
         trainingQualityScore: tq?.score ?? null,
         trainingQualityLabel: tq?.label ?? null,
         trainingQualityTrend: tq?.trend ?? null,
-        readiness: (out.readiness as string) ?? "unknown",
-        summary: (out.summary as string) ?? "",
-        flags: (out.flags as string[]) ?? [],
-        recommendation: (out.recommendation as string) ?? "",
+        readiness: row.agentOutput?.readiness ?? "unknown",
+        summary: row.agentOutput?.summary ?? "",
+        flags: row.agentOutput?.flags ?? [],
+        recommendation: row.agentOutput?.recommendation ?? "",
       };
     });
   },

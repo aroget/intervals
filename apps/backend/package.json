@@ -7,7 +7,9 @@
   "scripts": {
     "predev": "cd ../.. && pnpm --filter @intervals/shared build && pnpm --filter @intervals/brand build && pnpm --filter @intervals/constants build",
     "dev": "tsx watch index.ts",
-    "morningsync": "pnpm sync && pnpm analyze",
+    "morningsync": "pnpm daily-cycle",
+    "daily-cycle": "tsx agents/dailyCycle.ts",
+    "daily-cycle:full": "tsx agents/dailyCycle.ts --full",
     "sync": "tsx data/sync/pipeline.ts",
     "sync:full": "tsx data/sync/pipeline.ts --full",
     "analyze": "tsx agents/daily.ts",

@@ -1,6 +1,10 @@
 import { Hono } from "hono";
-import { db } from "../../db/client.js";
-import { loadProfile, loadWellness, loadActivities } from "../../db/loaders.js";
+import {
+  loadProfile,
+  loadWellness,
+  loadActivities,
+  loadDailyAnalysis,
+} from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
 import { runRecoveryAgent } from "../../agents/recovery/agent.js";
 import { runCoachAgent } from "../../agents/coach/agent.js";
@@ -52,15 +56,10 @@ workout.post("/:athleteId/generate", async (c) => {
 
   // Try to reuse today's recovery analysis if it exists
   let recovery: Awaited<ReturnType<typeof runRecoveryAgent>>;
-  const { data: existingAnalysis } = await db
-    .from("daily_analyses")
-    .select("agent_output")
-    .eq("athlete_id", athleteId)
-    .eq("analysis_date", today)
-    .single();
+  const existingAnalysis = await loadDailyAnalysis(athleteId, today);
 
-  if (existingAnalysis?.agent_output) {
-    recovery = existingAnalysis.agent_output as typeof recovery;
+  if (existingAnalysis?.agentOutput) {
+    recovery = existingAnalysis.agentOutput as typeof recovery;
   } else {
     recovery = await runRecoveryAgent(
       metrics,

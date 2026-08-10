@@ -1,5 +1,5 @@
-import { db } from "../../db/client.js";
 import type { AgentTool } from "../llm/types.js";
+import { loadProfile } from "../../db/loaders.js";
 import {
   getCyclePosition,
   getDayOfWeek,
@@ -34,26 +34,21 @@ export const getCyclePosition_tool: AgentTool<
     required: ["athleteId"],
   },
   async execute({ athleteId, today }) {
-    const { data, error } = await db
-      .from("athlete_profiles")
-      .select("cycle_start_date, weekly_max_hours")
-      .eq("athlete_id", athleteId)
-      .single();
-
-    if (error || !data?.cycle_start_date) return null;
+    let profile;
+    try {
+      profile = await loadProfile(athleteId);
+    } catch {
+      return null;
+    }
+    if (!profile.cycleStartDate) return null;
 
     const targetDate = today ?? new Date().toISOString().slice(0, 10);
-    const position = getCyclePosition(
-      data.cycle_start_date as string,
-      targetDate,
-    );
+    const position = getCyclePosition(profile.cycleStartDate, targetDate);
     const dayName = getDayOfWeek(targetDate);
-    const weeklyMaxHours =
-      (data.weekly_max_hours as Record<string, number>) ?? {};
 
     return {
       ...position,
-      todayMaxHours: weeklyMaxHours[dayName] ?? 1,
+      todayMaxHours: profile.weeklyMaxHours[dayName] ?? 1,
       dayOfWeek: dayName,
     };
   },

@@ -1,5 +1,9 @@
 import { db } from "../../db/client.js";
-import { loadProfile, loadActivities } from "../../db/loaders.js";
+import {
+  loadProfile,
+  loadActivities,
+  loadGoalMilestones,
+} from "../../db/loaders.js";
 import {
   getMetricDefinition,
   type MetricKey,
@@ -9,10 +13,7 @@ import {
   type Checkpoint,
 } from "../../data/processors/goalCheckpoints.js";
 import { enumerateBlocksBetween } from "../../data/processors/cycleTracker.js";
-import {
-  evaluateGoalHealth,
-  type MilestoneRow,
-} from "../../data/processors/goalHealth.js";
+import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 import { createPendingAction } from "./pendingActions.js";
 import type { AgentTool } from "../llm/types.js";
 
@@ -226,30 +227,9 @@ export const proposeMilestones: AgentTool<
     // Check existing active sibling milestones for staleness so confirming
     // one milestone surfaces every other stale sibling in the same reply —
     // no separate cron/diff system needed.
-    const { data: existingRows } = await db
-      .from("goal_milestones")
-      .select(
-        "id, athlete_id, metric_key, description, source_goal_text, baseline_value, baseline_date, target_value, target_date, status, checkpoints",
-      )
-      .eq("athlete_id", athleteId)
-      .eq("status", "active");
-
-    const siblingMilestones: MilestoneRow[] = ((existingRows ?? []) as Record<
-      string,
-      unknown
-    >[]).map((row) => ({
-      id: row.id as string,
-      athleteId: row.athlete_id as string,
-      metricKey: row.metric_key as MetricKey,
-      description: row.description as string,
-      sourceGoalText: row.source_goal_text as string | null,
-      baselineValue: row.baseline_value as number,
-      baselineDate: row.baseline_date as string,
-      targetValue: row.target_value as number,
-      targetDate: row.target_date as string,
-      status: row.status as MilestoneRow["status"],
-      checkpoints: (row.checkpoints as Checkpoint[]) ?? [],
-    }));
+    const siblingMilestones = await loadGoalMilestones(athleteId, {
+      status: "active",
+    });
 
     let staleSiblingNote = "";
     if (siblingMilestones.length) {

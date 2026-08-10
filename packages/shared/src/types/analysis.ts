@@ -12,6 +12,10 @@ export interface DailyAnalysis {
   analysisDate: string;
   readinessScore: number;
   hrvTrend: string | null;
+  // Loosely typed like PrescribedWorkout.agentOutput: computed by
+  // trainingQuality.ts (backend-only — not imported here to avoid the
+  // shared package depending on an app), consumers narrow/cast as needed.
+  trainingQuality: Record<string, unknown> | null;
   agentOutput: RecoveryAgentOutput;
   modelUsed: string | null;
 }

@@ -29,11 +29,10 @@ import {
   loadProfile,
   loadActivities,
   loadPrescribedWorkouts,
+  loadDailyAnalyses,
+  loadGoalMilestones,
 } from "../../db/loaders.js";
-import {
-  evaluateGoalHealth,
-  type MilestoneRow,
-} from "../../data/processors/goalHealth.js";
+import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 import type { AgentTool, Message, UserContent } from "../llm/types.js";
 
 /** How many messages in a thread before we summarize and store it. */
@@ -108,14 +107,7 @@ async function buildCrossSessionContext(
   userMessage: string,
 ): Promise<string> {
   const [analysesResult, memoriesResult] = await Promise.allSettled([
-    db
-      .from("daily_analyses")
-      .select(
-        "analysis_date, readiness_score, hrv_trend, training_quality, agent_output",
-      )
-      .eq("athlete_id", athleteId)
-      .order("analysis_date", { ascending: false })
-      .limit(5),
+    loadDailyAnalyses(athleteId, { limit: 5 }),
     (async () => {
       const embedding = await embed(userMessage);
       return db.rpc("match_memories", {
@@ -128,14 +120,10 @@ async function buildCrossSessionContext(
 
   const lines: string[] = [];
 
-  if (
-    analysesResult.status === "fulfilled" &&
-    analysesResult.value.data?.length
-  ) {
+  if (analysesResult.status === "fulfilled" && analysesResult.value.length) {
     lines.push("Recent recovery analyses:");
-    for (const row of analysesResult.value.data as Record<string, unknown>[]) {
-      const out = (row.agent_output as Record<string, unknown>) ?? {};
-      const tq = row.training_quality as {
+    for (const row of analysesResult.value) {
+      const tq = row.trainingQuality as {
         score?: number;
         label?: string;
         trend?: string;
@@ -145,7 +133,7 @@ async function buildCrossSessionContext(
           ? ` | TQS ${tq.score}/100 (${tq.label}, ${tq.trend})`
           : "";
       lines.push(
-        `  ${row.analysis_date}: readiness ${row.readiness_score}/100 (${out.readiness}) — HRV ${row.hrv_trend}${tqStr}`,
+        `  ${row.analysisDate}: readiness ${row.readinessScore}/100 (${row.agentOutput?.readiness}) — HRV ${row.hrvTrend}${tqStr}`,
       );
     }
   }
@@ -240,33 +228,11 @@ async function buildScheduleContext(athleteId: string): Promise<string> {
  */
 async function buildGoalContext(athleteId: string): Promise<string> {
   try {
-    const [profile, activities, { data: rows }] = await Promise.all([
+    const [profile, activities, milestones] = await Promise.all([
       loadProfile(athleteId),
       loadActivities(athleteId, 90),
-      db
-        .from("goal_milestones")
-        .select(
-          "id, athlete_id, metric_key, description, source_goal_text, baseline_value, baseline_date, target_value, target_date, status, checkpoints",
-        )
-        .eq("athlete_id", athleteId)
-        .neq("status", "superseded"),
+      loadGoalMilestones(athleteId, { excludeStatus: "superseded" }),
     ]);
-
-    const milestones: MilestoneRow[] = ((rows ?? []) as Record<string, unknown>[]).map(
-      (row) => ({
-        id: row.id as string,
-        athleteId: row.athlete_id as string,
-        metricKey: row.metric_key as MilestoneRow["metricKey"],
-        description: row.description as string,
-        sourceGoalText: row.source_goal_text as string | null,
-        baselineValue: row.baseline_value as number,
-        baselineDate: row.baseline_date as string,
-        targetValue: row.target_value as number,
-        targetDate: row.target_date as string,
-        status: row.status as MilestoneRow["status"],
-        checkpoints: (row.checkpoints as MilestoneRow["checkpoints"]) ?? [],
-      }),
-    );
 
     if (!milestones.length) return "";
 
@@ -359,6 +325,21 @@ async function summarizeThreadIfNeeded(
  * - Maintains per-thread message history
  * - Injects cross-session context (recent analyses + relevant past memories)
  * - Auto-summarizes long threads into semantic memory
+ *
+ * Called by: api/routes/chat.ts (POST /chat, both the buffered runChatAgent
+ * and streaming runChatAgentStreaming variants).
+ * Calls: the ~17 agents/tools/*.ts tools bound in `tools` below (each
+ * scoped to one athleteId via bindAthleteId), plus its own context builders
+ * (buildCrossSessionContext, buildScheduleContext, buildGoalContext).
+ * Reads: chat_messages, chat_threads, daily_analyses, prescribed_workouts,
+ *        goal_milestones, agent_memories (direct + semantic via match_memories),
+ *        athlete_profiles/activities (via loadProfile/loadActivities).
+ * Writes: chat_messages, chat_threads.updated_at, agent_memories
+ *         (saveMemory tool + thread-summary-on-length auto-save).
+ *
+ * NOTE: unlike coach/agent.ts and recovery/agent.ts, this is the only agent
+ * that reads agent_memories directly — daily.ts's Coach Agent run never
+ * sees anything stored here.
  */
 export async function runChatAgent(params: {
   athleteId: string;

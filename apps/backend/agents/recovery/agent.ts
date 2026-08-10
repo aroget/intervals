@@ -8,8 +8,13 @@ import type { ComputedMetrics } from "../../types.js";
 import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
 
 /**
- * Recovery Analysis Agent.
- * Receives pre-computed metrics (no raw numbers) and returns a structured readiness assessment.
+ * Recovery Analysis Agent — receives pre-computed metrics (never raw HRV/
+ * activity numbers) and returns a structured readiness assessment.
+ *
+ * Called by: daily.ts, immediately before runCoachAgent (its output is the
+ * `recovery` param every Coach Agent call takes). No other caller — this is
+ * daily.ts-only, not exposed as a chat tool or its own route.
+ * Reads/writes nothing itself — same contract as coach/agent.ts.
  */
 export interface YesterdayActivity {
   sport: string | null;

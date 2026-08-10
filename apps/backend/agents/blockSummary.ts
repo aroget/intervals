@@ -11,6 +11,12 @@
  *
  * On a non-boundary Sunday (or if `cycle_start_date` is unset) this no-ops
  * after logging why. Called by GitHub Actions cron or `pnpm block-summary`.
+ *
+ * Reads: athlete_profiles, activities, wellness_logs, daily_analyses,
+ *        goal_milestones (status="active"), block_summaries (own prior block,
+ *        for block-over-block recovery-pattern trend).
+ * Writes: block_summaries (upsert), goal_milestones.checkpoints (sole
+ *         writer — daily.ts owns .status, see its header).
  */
 import "dotenv/config";
 import { db } from "../db/client.js";
@@ -19,6 +25,9 @@ import {
   loadActivities,
   loadWellness,
   loadPrescribedWorkouts,
+  loadDailyAnalyses,
+  loadDailyAnalysis,
+  loadGoalMilestones,
 } from "../db/loaders.js";
 import { chat } from "./llm/adapter.js";
 import {
@@ -31,12 +40,8 @@ import { evaluateLoadGate } from "../data/processors/loadGate.js";
 import {
   getMetricDefinition,
   isBetter,
-  type MetricKey,
 } from "../data/processors/metricRegistry.js";
-import {
-  capIncreaseStreak,
-  type Checkpoint,
-} from "../data/processors/goalCheckpoints.js";
+import { capIncreaseStreak } from "../data/processors/goalCheckpoints.js";
 import type { Activity, AthleteProfile, ComputedMetrics } from "../types.js";
 
 // How far back to look for recovery-adaptation patterns (HRV response to key
@@ -295,19 +300,17 @@ export async function runBlockSummary(
   // so daysBack = BLOCK_DAYS - 1 anchored at blockEnd yields exactly blockStart.
   const [
     allActivities,
-    { data: tqRows },
+    tqRows,
     recoveryWellness,
     recoveryActivities,
     { data: previousBlockRow },
   ] = await Promise.all([
     loadActivities(athleteId, BLOCK_DAYS - 1, blockEnd),
-    db
-      .from("daily_analyses")
-      .select("analysis_date, training_quality")
-      .eq("athlete_id", athleteId)
-      .gte("analysis_date", blockStart)
-      .lte("analysis_date", blockEnd)
-      .order("analysis_date", { ascending: true }),
+    loadDailyAnalyses(athleteId, {
+      from: blockStart,
+      to: blockEnd,
+      ascending: true,
+    }),
     loadWellness(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
     loadActivities(athleteId, RECOVERY_PATTERN_WINDOW_DAYS, blockEnd),
     db
@@ -336,10 +339,10 @@ export async function runBlockSummary(
   );
 
   const tqByDate = new Map<string, number>();
-  for (const row of (tqRows ?? []) as Record<string, unknown>[]) {
-    const tq = row.training_quality as { score?: number } | null;
+  for (const row of tqRows) {
+    const tq = row.trainingQuality as { score?: number } | null;
     if (tq?.score != null) {
-      tqByDate.set(row.analysis_date as string, tq.score);
+      tqByDate.set(row.analysisDate, tq.score);
     }
   }
 
@@ -422,19 +425,9 @@ export async function runBlockSummary(
   // (daily.ts owns .status) — partial .update() calls only, so the two
   // writers never clobber each other's column on a block-boundary day.
   try {
-    const { data: milestoneRows } = await db
-      .from("goal_milestones")
-      .select("id, metric_key, checkpoints")
-      .eq("athlete_id", athleteId)
-      .eq("status", "active");
-
-    const milestones = ((milestoneRows ?? []) as Record<string, unknown>[]).map(
-      (row) => ({
-        id: row.id as string,
-        metricKey: row.metric_key as MetricKey,
-        checkpoints: (row.checkpoints as Checkpoint[]) ?? [],
-      }),
-    );
+    const milestones = await loadGoalMilestones(athleteId, {
+      status: "active",
+    });
 
     if (milestones.length) {
       const blockPrescriptions = await loadPrescribedWorkouts(athleteId, {
@@ -442,18 +435,13 @@ export async function runBlockSummary(
         to: blockEnd,
       });
 
-      const { data: blockEndAnalysis } = await db
-        .from("daily_analyses")
-        .select("agent_output, hrv_trend")
-        .eq("athlete_id", athleteId)
-        .eq("analysis_date", blockEnd)
-        .maybeSingle();
+      const blockEndAnalysis = await loadDailyAnalysis(athleteId, blockEnd);
 
       const recoveryFlags =
-        (blockEndAnalysis?.agent_output as { flags?: string[] } | null)
+        (blockEndAnalysis?.agentOutput as { flags?: string[] } | null)
           ?.flags ?? [];
       const blockEndHrvTrend =
-        (blockEndAnalysis?.hrv_trend as ComputedMetrics["hrvTrend"] | null) ??
+        (blockEndAnalysis?.hrvTrend as ComputedMetrics["hrvTrend"] | null) ??
         "insufficient_data";
 
       const blockComplianceReports = calculateBlockCompliance(

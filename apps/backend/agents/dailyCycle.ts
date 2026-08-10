@@ -1,0 +1,52 @@
+/**
+ * Daily Cycle — the single orchestrator for "sync, then analyze".
+ *
+ * Before this existed, that two-step sequence was reimplemented three
+ * different ways with three different failure behaviors:
+ *   - `pnpm morningsync` (`sync && analyze`) — shell short-circuit, correct.
+ *   - `POST /sync` (api/routes/sync.ts) — chained inline with try/catch, correct.
+ *   - GitHub Actions cron — two SEPARATE scheduled workflows 30 minutes apart
+ *     (daily-sync.yml, daily-analysis.yml), with no dependency between them.
+ *     If sync failed or ran long, analysis still fired on stale/partial data.
+ *
+ * Every entry point (CLI, HTTP route, cron) should call `runFullDailyCycle`
+ * instead of re-chaining `runSync`/`runDailyAnalysis` itself, so sync and
+ * analysis are always sequenced the same way and analysis never runs
+ * against a sync that didn't succeed.
+ *
+ * Called by: `pnpm daily-cycle` (CLI), `POST /sync` (api/routes/sync.ts),
+ * and the `daily-cycle` GitHub Actions workflow.
+ * Calls: runSync (data/sync/pipeline.ts) → runDailyAnalysis (agents/daily.ts).
+ */
+import "dotenv/config";
+import { runSync } from "../data/sync/pipeline.js";
+import { runDailyAnalysis } from "./daily.js";
+
+const ATHLETE_ID = process.env.INTERVALS_ATHLETE_ID!;
+
+export async function runFullDailyCycle(
+  athleteId: string = ATHLETE_ID,
+  opts: { full?: boolean; force?: boolean } = {},
+): Promise<void> {
+  console.log("[dailyCycle] Starting sync...");
+  await runSync({ full: opts.full });
+  console.log("[dailyCycle] Sync complete — starting analysis...");
+  await runDailyAnalysis(
+    athleteId,
+    undefined,
+    undefined,
+    undefined,
+    opts.force,
+  );
+  console.log("[dailyCycle] Complete");
+}
+
+// Only run if this file is executed directly (not imported)
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const full = process.argv.includes("--full");
+  const force = process.argv.includes("--force");
+  runFullDailyCycle(undefined, { full, force }).catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

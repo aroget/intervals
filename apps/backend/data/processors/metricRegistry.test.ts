@@ -40,6 +40,7 @@ function makeActivity(overrides: Partial<Activity>): Activity {
 const PROFILE: AthleteProfile = {
   id: "1",
   athleteId: "test-athlete",
+  createdAt: null,
   name: "Test Athlete",
   goals: "Run a marathon",
   trainingPhilosophy: "linear",

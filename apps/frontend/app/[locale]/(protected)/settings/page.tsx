@@ -27,20 +27,24 @@ async function getProfile(): Promise<ProfileData> {
       next: { revalidate: 0 }, // always fresh — user is about to edit it
     });
     if (!res.ok) throw new Error("not found");
+    // The backend's /athlete/:athleteId route already returns the
+    // camelCase AthleteProfile shape (via loadProfile) — no snake_case
+    // remapping needed here. Just fill in this page's own defaults for
+    // anything the profile hasn't set yet.
     const { profile: p } = await res.json();
     return {
-      athleteId: p.athlete_id ?? ATHLETE_ID,
+      athleteId: p.athleteId ?? ATHLETE_ID,
       name: p.name ?? "",
       goals: p.goals ?? "",
-      trainingPhilosophy: p.training_philosophy ?? "",
+      trainingPhilosophy: p.trainingPhilosophy ?? "",
       disciplines: p.disciplines ?? ["run", "bike"],
-      weeklyMaxHours: { ...DEFAULT_HOURS, ...(p.weekly_max_hours ?? {}) },
-      cycleStartDate: p.cycle_start_date ?? "",
-      coachingNotes: p.coaching_notes ?? "",
-      preferredTheme: p.preferred_theme ?? "system",
-      createdAt: p.created_at ?? null,
+      weeklyMaxHours: { ...DEFAULT_HOURS, ...(p.weeklyMaxHours ?? {}) },
+      cycleStartDate: p.cycleStartDate ?? "",
+      coachingNotes: p.coachingNotes ?? "",
+      preferredTheme: p.preferredTheme ?? "system",
+      createdAt: p.createdAt ?? null,
       ftp: p.ftp ?? null,
-      runningThresholdPace: p.running_threshold_pace ?? null,
+      runningThresholdPace: p.runningThresholdPace ?? null,
       lthr: p.lthr ?? null,
     };
   } catch {

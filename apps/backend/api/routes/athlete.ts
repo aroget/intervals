@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { db } from "../../db/client.js";
-import { loadActivities } from "../../db/loaders.js";
+import { loadActivities, loadProfile } from "../../db/loaders.js";
 
 const athlete = new Hono();
 
@@ -23,14 +23,12 @@ const ProfileSchema = z.object({
 
 /** GET /athlete/:athleteId */
 athlete.get("/:athleteId", async (c) => {
-  const { data, error } = await db
-    .from("athlete_profiles")
-    .select("*")
-    .eq("athlete_id", c.req.param("athleteId"))
-    .single();
-
-  if (error) return c.json({ error: "Not found" }, 404);
-  return c.json({ profile: data });
+  try {
+    const profile = await loadProfile(c.req.param("athleteId"));
+    return c.json({ profile });
+  } catch {
+    return c.json({ error: "Not found" }, 404);
+  }
 });
 
 /** PUT /athlete — create or update profile */

@@ -1,6 +1,7 @@
 export interface AthleteProfile {
   id: string;
   athleteId: string;
+  createdAt: string | null;
   name: string;
   goals: string;
   trainingPhilosophy: string;

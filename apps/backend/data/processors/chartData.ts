@@ -3,8 +3,7 @@
  * Provides time-series data for various metrics charts.
  */
 
-import { db } from "../../db/client.js";
-import { loadActivities, loadWellness } from "../../db/loaders.js";
+import { loadActivities, loadWellness, loadDailyAnalyses } from "../../db/loaders.js";
 import { calculateACWRTimeSeries } from "./acwrAnalysis.js";
 import { calculateHRVBaseline } from "./hrvBaseline.js";
 import { analyzeReadinessPerformance } from "./readinessPerformance.js";
@@ -32,29 +31,26 @@ export async function getRecoveryReadinessChart(
   const sinceStr = since.toISOString().slice(0, 10);
 
   // Get daily analyses for readiness scores
-  const { data: analyses } = await db
-    .from("daily_analyses")
-    .select("analysis_date, readiness_score")
-    .eq("athlete_id", athleteId)
-    .gte("analysis_date", sinceStr)
-    .order("analysis_date", { ascending: true });
-
-  const readinessMap = new Map<string, number>();
-  (analyses ?? []).forEach((a: any) => {
-    readinessMap.set(a.analysis_date, a.readiness_score);
+  const analyses = await loadDailyAnalyses(athleteId, {
+    from: sinceStr,
+    ascending: true,
   });
 
-  // Get wellness data for HRV
-  const { data: wellness } = await db
-    .from("wellness")
-    .select("log_date, hrv")
-    .eq("athlete_id", athleteId)
-    .gte("log_date", sinceStr)
-    .order("log_date", { ascending: true });
+  const readinessMap = new Map<string, number>();
+  analyses.forEach((a) => {
+    readinessMap.set(a.analysisDate, a.readinessScore);
+  });
+
+  // Get wellness data for HRV. Was previously querying a nonexistent
+  // "wellness" table (should be "wellness_logs", per loadWellness below) —
+  // silently returned no rows, so `hrv` in this chart's output was always
+  // null. Fixed by routing through the existing loader instead of a raw
+  // (and wrong) query.
+  const wellness = await loadWellness(athleteId, days);
 
   const hrvMap = new Map<string, number>();
-  (wellness ?? []).forEach((w: any) => {
-    if (w.hrv != null) hrvMap.set(w.log_date, w.hrv);
+  wellness.forEach((w) => {
+    if (w.hrv != null) hrvMap.set(w.logDate, w.hrv);
   });
 
   // Get activities for TSS
@@ -238,16 +234,14 @@ export async function getReadinessPerformanceChart(
   since.setDate(since.getDate() - days);
   const sinceStr = since.toISOString().slice(0, 10);
 
-  const { data: analyses } = await db
-    .from("daily_analyses")
-    .select("analysis_date, readiness_score")
-    .eq("athlete_id", athleteId)
-    .gte("analysis_date", sinceStr)
-    .order("analysis_date", { ascending: true });
+  const analyses = await loadDailyAnalyses(athleteId, {
+    from: sinceStr,
+    ascending: true,
+  });
 
   const readinessMap = new Map<string, number>();
-  (analyses ?? []).forEach((a: any) => {
-    readinessMap.set(a.analysis_date, a.readiness_score);
+  analyses.forEach((a) => {
+    readinessMap.set(a.analysisDate, a.readinessScore);
   });
 
   return analyzeReadinessPerformance(activities, readinessMap);

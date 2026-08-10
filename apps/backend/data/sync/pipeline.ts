@@ -181,9 +181,15 @@ async function syncActivityIntervals(
   }
 }
 
-export async function runSync(): Promise<void> {
-  // Check for --full flag in command line args
-  const isFullSync = process.argv.includes("--full");
+/**
+ * @param opts.full  Sync the last 90 days instead of 1. Defaults to the
+ *                    `--full` CLI flag when omitted, so direct `pnpm sync:full`
+ *                    invocation keeps working — pass it explicitly when
+ *                    calling runSync() from another module (e.g. dailyCycle.ts)
+ *                    rather than relying on this process's argv.
+ */
+export async function runSync(opts: { full?: boolean } = {}): Promise<void> {
+  const isFullSync = opts.full ?? process.argv.includes("--full");
   const daysBack = isFullSync ? 90 : 1;
 
   if (isFullSync) {
@@ -255,7 +261,7 @@ async function syncAthleteThresholds(): Promise<void> {
 
 // Only run if this file is executed directly (not imported)
 if (import.meta.url === `file://${process.argv[1]}`) {
-  runSync().catch((err) => {
+  runSync({ full: process.argv.includes("--full") }).catch((err) => {
     console.error(err);
     process.exit(1);
   });

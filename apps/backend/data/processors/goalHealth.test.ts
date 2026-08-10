@@ -11,6 +11,7 @@ function makeProfile(overrides: Partial<AthleteProfile>): AthleteProfile {
   return {
     id: "1",
     athleteId: "test-athlete",
+    createdAt: null,
     name: "Test Athlete",
     goals: "Run a marathon",
     trainingPhilosophy: "linear",

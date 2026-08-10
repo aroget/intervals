@@ -8,8 +8,15 @@ import type { MilestoneProgress } from "../../data/processors/goalHealth.js";
 import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
 
 /**
- * Coach Agent.
- * Uses recovery analysis + athlete profile + cycle position to prescribe today's workout.
+ * Coach Agent — uses recovery analysis + athlete profile + cycle position to
+ * prescribe today's workout (structured LLM call, no tool access).
+ *
+ * Called by: daily.ts (daily prescription), regenerateWorkout.ts
+ * (applyRegenerateWorkout, on-demand replan), api/routes/workout.ts
+ * (POST /workout/:athleteId/generate, ad hoc generation outside the daily
+ * cycle). Takes all context as params — reads/writes nothing itself; every
+ * caller is responsible for loading inputs and persisting the returned
+ * CoachOutput.
  */
 export async function runCoachAgent(params: {
   profile: AthleteProfile;
