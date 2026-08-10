@@ -29,6 +29,8 @@ function makeActivity(overrides: Partial<Activity>): Activity {
     athleteComments: null,
     rpe: null,
     sessionType: null,
+    executionTag: null,
+    reflectionNote: null,
     paceLoad: null,
     hrLoad: null,
     powerLoad: null,

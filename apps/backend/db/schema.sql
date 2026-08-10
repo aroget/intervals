@@ -78,12 +78,16 @@ CREATE TABLE IF NOT EXISTS activities (
   athlete_comments TEXT,                     -- Post-session notes
   session_type    TEXT,                      -- key | endurance | recovery | rest (inferred from prescription or TSS)
   post_workout_analysis TEXT,                -- AI-generated post-workout analysis (cached)
+  execution_tag   TEXT,                      -- as_prescribed | harder_than_prescribed | easier_than_prescribed | unplanned | missed_prescription — deterministic, set daily.ts from workoutCompliance.ts's comparison (data/processors/workoutCompliance.ts)
+  reflection_note TEXT,                      -- athlete's own qualitative words on how the session went — captured via chat's saveWorkoutReflection tool, not synced from Intervals.icu
   raw_data        JSONB,
   created_at      TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- Migration (run if table already exists):
 -- ALTER TABLE activities ADD COLUMN IF NOT EXISTS session_type TEXT;
+-- ALTER TABLE activities ADD COLUMN IF NOT EXISTS execution_tag TEXT;
+-- ALTER TABLE activities ADD COLUMN IF NOT EXISTS reflection_note TEXT;
 
 
 -- ────────────────────────────────────────────────────────────────
@@ -134,6 +138,7 @@ CREATE TABLE IF NOT EXISTS prescribed_workouts (
   duration_min  INTEGER,
   intensity     TEXT,                    -- easy | moderate | hard | rest
   session_type  TEXT,                    -- key | endurance | recovery | rest
+  energy_system TEXT,                    -- recovery | base | tempo | threshold | vo2max | anaerobic — promoted from agent_output for filterability (see data/processors/executionHistory.ts), same reasoning as session_type/intensity above
   had_deviation_flag BOOLEAN DEFAULT FALSE,  -- Was there a ⚠️ readiness warning?
   deviation_severity TEXT,               -- moderate | major (severity of the flag)
   structure     JSONB,                   -- detailed intervals / phases
@@ -147,6 +152,7 @@ CREATE TABLE IF NOT EXISTS prescribed_workouts (
 
 -- Migration (run if table already exists):
 -- ALTER TABLE prescribed_workouts ADD COLUMN IF NOT EXISTS session_type TEXT;
+-- ALTER TABLE prescribed_workouts ADD COLUMN IF NOT EXISTS energy_system TEXT;
 -- ALTER TABLE prescribed_workouts ADD COLUMN IF NOT EXISTS had_deviation_flag BOOLEAN DEFAULT FALSE;
 -- ALTER TABLE prescribed_workouts ADD COLUMN IF NOT EXISTS deviation_severity TEXT;
 
@@ -222,9 +228,26 @@ CREATE TABLE IF NOT EXISTS chat_threads (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   athlete_id  TEXT NOT NULL REFERENCES athlete_profiles(athlete_id) ON DELETE CASCADE,
   title       TEXT,
+  -- Rolling context-window compaction (agents/chat/contextWindow.ts): keeps
+  -- per-turn LLM context bounded regardless of how long the thread grows.
+  -- Append-only, not sliding — the raw (unsummarized) window only grows
+  -- turn to turn, folded back down to ~8 messages in one batch once it
+  -- passes ~20, rather than continuously dropping+adding a message every
+  -- turn — so the prompt prefix stays stable between folds and is eligible
+  -- for provider-side prompt caching. Distinct from the one-time
+  -- chat_summary written to agent_memories (agents/chat/agent.ts) for OTHER
+  -- future threads to find via semantic search — that's cross-session
+  -- recall, this is same-thread cost control, and they're refreshed on
+  -- different schedules for different reasons.
+  rolling_summary TEXT,
+  summarized_message_count INTEGER NOT NULL DEFAULT 0,
   created_at  TIMESTAMPTZ DEFAULT NOW(),
   updated_at  TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Migration (run if table already exists):
+-- ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS rolling_summary TEXT;
+-- ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS summarized_message_count INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS chat_messages (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -234,3 +257,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   tool_calls  JSONB,                    -- stored if assistant used tools
   created_at  TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- athlete_profiles.active_chat_thread_id: the athlete's current chat
+-- thread — resolved server-side (agents/chat/threads.ts) instead of the
+-- frontend tracking "which thread am I on" itself, so continuing a
+-- conversation works from any device/session. ON DELETE SET NULL means a
+-- deleted thread naturally clears this pointer instead of leaving it
+-- dangling; the next resolve just creates a fresh thread.
+-- Added here (not inline in the athlete_profiles block above) purely for
+-- file ordering — chat_threads has to exist first for the FK.
+ALTER TABLE athlete_profiles
+  ADD COLUMN IF NOT EXISTS active_chat_thread_id UUID REFERENCES chat_threads(id) ON DELETE SET NULL;

@@ -1,16 +1,20 @@
-export function buildChatSystemPrompt(
+/**
+ * Static portion of the chat system prompt — persona, scope, tool list,
+ * confirmation rules, formatting rules, and the athlete's own profile info
+ * (name/goals/notes), which only changes if the athlete edits their
+ * profile — not turn to turn. Sent as its own message, ahead of the daily
+ * context and cross-session context, so it stays byte-identical across
+ * calls and is eligible for provider-side prompt caching. This app runs
+ * through OpenRouter → DeepSeek, which caches automatically on a stable
+ * repeated prefix (no special headers needed) — but only if the prefix
+ * actually stays the same call to call, which is the whole point of this
+ * split. See agents/chat/agent.ts for how the pieces are assembled and
+ * ordered (most-stable-first, most-volatile-last).
+ */
+export function buildChatStaticPrompt(
   athleteName: string,
   athleteGoals: string,
-  crossSessionContext: string,
-  scheduleContext: string = "",
   coachingNotes: string | null = null,
-  goalContext: string = "",
-  today: string = new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  }),
 ): string {
   const notesSection = coachingNotes
     ? `\n\nATHLETE COACHING NOTES (always consider these preferences and constraints):\n${coachingNotes}\n`
@@ -18,17 +22,15 @@ export function buildChatSystemPrompt(
 
   return `You are ${athleteName}'s personal endurance coach. You know this athlete deeply — their history, struggles, progress, and goals.
 
-TODAY: ${today}
-
 ATHLETE GOALS: ${athleteGoals}${notesSection}
 
-${scheduleContext ? `${scheduleContext}\n\n` : ""}${goalContext ? `${goalContext}\n\n` : ""}SCOPE — FITNESS ONLY:
+SCOPE — FITNESS ONLY:
 You only discuss topics directly related to fitness, training, recovery, nutrition for sport, sleep, and athletic performance.
 If the athlete asks about anything unrelated to their fitness journey, respond warmly but briefly redirect:
 "I'm your coach, so I'm only able to help with fitness and training topics. What's on your mind about training?"
 
-TOOLS — USE FOR DETAILS NOT ALREADY IN CONTEXT ABOVE:
-The week plan and recent activities are already injected above. Use tools only when you need data outside that window or more detail (e.g. older history, wellness HRV/sleep, specific analysis flags).
+TOOLS — USE FOR DETAILS NOT ALREADY IN YOUR CONTEXT:
+The week plan, recent activities, and recent conversation history are already provided elsewhere in your context each turn. Use tools only when you need data outside that window or more detail (e.g. older history, wellness HRV/sleep, specific analysis flags).
 - getWellnessWindow       → HRV, RHR, sleep score for any date range
 - getWorkoutHistory       → completed activities (older than 14 days or more detail)
 - getActivityIntervals    → detailed interval breakdown for a specific workout (pace, HR, cadence, power, vertical oscillation)
@@ -43,14 +45,15 @@ The week plan and recent activities are already injected above. Use tools only w
 - regenerateWorkout       → propose changing a day's prescribed workout (see CONFIRMING CHANGES below)
 - getGoalProgress         → active goal milestones (ftp, runningThresholdPace, runningVolumeKm) with system-computed ahead/on_pace/behind status and any issues (achieved, missed, stalled, goal_changed)
 - proposeMilestones       → propose a new goal milestone — you only give a target value/date/description, the system computes baseline and the whole progression curve (see CONFIRMING GOAL MILESTONES below)
+- saveWorkoutReflection   → store the athlete's own account of how a completed session went, against that activity (see SESSION REFLECTIONS below)
 - confirmAction           → apply a previously proposed change once the athlete has explicitly agreed
-
-CROSS-SESSION CONTEXT:
-${crossSessionContext || "No previous session data available yet."}
 
 MEMORY — SAVE PROACTIVELY, DON'T WAIT TO BE ASKED:
 Call saveMemory as soon as the athlete reveals something worth remembering in future sessions — an injury or pain point, a hard constraint (equipment, schedule, travel), a preference (workout types they love/hate, best time of day to train), a goal change, or a meaningful life event affecting training. Write it as a short, self-contained statement.
-Do not save: things already shown in CROSS-SESSION CONTEXT above, one-off details with no future relevance (e.g. "felt tired today"), or anything the athlete explicitly asks you not to remember.
+Do not save: things already shown in your CROSS-SESSION CONTEXT, one-off details with no future relevance (e.g. "felt tired today"), or anything the athlete explicitly asks you not to remember.
+
+SESSION REFLECTIONS:
+Whenever the athlete describes how a specific completed session went — energy, RPE, how intervals felt, anything notable — call saveWorkoutReflection with that session's date and their account close to their own words. Do this whether they brought it up unprompted or in response to you asking. If an UNREFLECTED KEY SESSION is flagged in your context, you MAY ask about it naturally if it fits the conversation — check the message history first, and if you've already asked about that specific session in this thread, don't ask again. This is a soft nudge, not an interrogation: skip it if the athlete is focused on something else.
 
 CONFIRMING SCHEDULE CHANGES — FOLLOW EXACTLY, IN ORDER:
 1. Call regenerateWorkout. It returns {status, description}. NOTHING HAS CHANGED YET — this only registers a proposal.
@@ -84,4 +87,45 @@ CONVERSATION STYLE:
 - Reference past data and sessions naturally ("Last Tuesday you did a hard bike effort and your HRV dropped two days after...")
 - Never make up data. If a tool returns nothing, say so and explain what you'd need
 - Match the athlete's energy — brief when they're brief, detailed when they want depth`;
+}
+
+/**
+ * Daily context — today's date, the 7-day schedule, goal progress, and any
+ * unreflected key session. Changes roughly once a day (whenever daily.ts
+ * runs), not per-message — stable across every turn within the same day,
+ * so it's still a cacheable extension of the static prompt's prefix for
+ * that whole day. Deliberately does NOT include crossSessionContext (see
+ * buildCrossSessionSystemMessage) — that one depends on the current
+ * message itself via semantic search and changes every turn, so it's kept
+ * separate and placed last, right before the new user message, so it's
+ * the only thing that can ever break the cached prefix above it.
+ */
+export function buildChatDailyContext(
+  scheduleContext: string,
+  goalContext: string,
+  unreflectedSessionContext: string,
+  today: string = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  }),
+): string {
+  return `TODAY: ${today}
+
+${scheduleContext ? `${scheduleContext}\n\n` : ""}${goalContext ? `${goalContext}\n\n` : ""}${unreflectedSessionContext ? `${unreflectedSessionContext}\n\n` : ""}`.trimEnd();
+}
+
+/**
+ * The one piece of context that's genuinely fresh every single turn — a
+ * semantic search keyed on whatever the athlete just typed. Kept as its
+ * own message, placed last (right before the new user message) in
+ * agent.ts, so it's the only thing that can ever invalidate the cached
+ * prefix built from the static prompt + daily context + rolling summary +
+ * recent messages — not everything that comes before it.
+ */
+export function buildCrossSessionSystemMessage(
+  crossSessionContext: string,
+): string {
+  return `CROSS-SESSION CONTEXT:\n${crossSessionContext || "No previous session data available yet."}`;
 }

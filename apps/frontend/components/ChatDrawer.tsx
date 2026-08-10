@@ -43,6 +43,34 @@ export function ChatDrawer() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Resolve the athlete's active thread (server-side — athlete_profiles.
+  // active_chat_thread_id, see agents/chat/threads.ts) and hydrate its
+  // history on mount, so a follow-up after a reload or from another
+  // device continues the same conversation instead of silently starting a
+  // new one. No thread list/switcher — "Clear context" below is the only
+  // way to move to a different thread.
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(
+          `${API_URL}/chat/threads/active?athleteId=${ATHLETE_ID}`,
+        );
+        if (!res.ok) throw new Error("could not resolve active thread");
+        const data = (await res.json()) as {
+          threadId: string;
+          messages: { role: "user" | "assistant"; content: string }[];
+        };
+        setThreadId(data.threadId);
+        setMessages(
+          data.messages.map((m) => ({ role: m.role, content: m.content })),
+        );
+      } catch {
+        // Leave threadId null — send()'s getOrCreateThread() falls back to
+        // resolving it lazily if the athlete sends before this settles.
+      }
+    })();
+  }, []);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, loading]);
@@ -71,17 +99,38 @@ export function ChatDrawer() {
     return () => document.removeEventListener("keydown", onKey);
   }, [close]);
 
+  // Falls back to resolving the active thread if the mount effect above
+  // hasn't settled yet (e.g. the athlete types and hits send immediately).
+  // Deliberately the same GET /active as the mount effect, not POST
+  // /threads — that endpoint means "start a new thread" (Clear context).
   async function getOrCreateThread(): Promise<string> {
     if (threadId) return threadId;
-    const res = await fetch(`${API_URL}/chat/threads`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ athleteId: ATHLETE_ID }),
-    });
-    if (!res.ok) throw new Error(`Could not start thread (${res.status})`);
+    const res = await fetch(
+      `${API_URL}/chat/threads/active?athleteId=${ATHLETE_ID}`,
+    );
+    if (!res.ok) throw new Error(`Could not resolve thread (${res.status})`);
     const data = await res.json();
     setThreadId(data.threadId);
     return data.threadId;
+  }
+
+  async function clearContext() {
+    if (loading) return;
+    try {
+      const res = await fetch(`${API_URL}/chat/threads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ athleteId: ATHLETE_ID }),
+      });
+      if (!res.ok) throw new Error(`Could not start thread (${res.status})`);
+      const data = await res.json();
+      setThreadId(data.threadId);
+      setMessages([]);
+      setStatusTexts([]);
+      setError(null);
+    } catch {
+      setError("Could not start a new conversation. Try again.");
+    }
   }
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
@@ -369,6 +418,24 @@ export function ChatDrawer() {
                   stroke="currentColor"
                   strokeWidth="2"
                   strokeLinecap="round"
+                />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={clearContext}
+              disabled={loading || messages.length === 0}
+              className="w-9 h-9 flex items-center justify-center rounded-xl border border-border text-muted hover:text-text hover:bg-border/40 transition-colors shrink-0 disabled:opacity-50"
+              aria-label="Clear context — start a new conversation"
+              title="Clear context — start a new conversation"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M3 12a9 9 0 1 0 2.64-6.36M3 12V5m0 7h7"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
               </svg>
             </button>

@@ -24,6 +24,8 @@ export interface Activity {
   athleteComments: string | null; // athlete's post-session notes
   rpe: number | null; // 1–10 athlete-reported RPE (Intervals.icu "feel")
   sessionType: string | null; // key | endurance | recovery | rest (inferred from prescription or TSS)
+  executionTag: string | null; // as_prescribed | harder_than_prescribed | easier_than_prescribed | unplanned | missed_prescription — deterministic, set by daily.ts
+  reflectionNote: string | null; // athlete's own words on how the session went, captured via chat's saveWorkoutReflection tool
   paceLoad: number | null; // custom metric: pace * duration
   hrLoad: number | null; // custom metric: avg_hr * duration
   powerLoad: number | null; // custom metric: avg_power * duration

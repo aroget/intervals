@@ -3,6 +3,7 @@ import type { RecoveryOutput } from "../recovery/schema.js";
 import type { ComplianceReport } from "../../data/processors/workoutCompliance.js";
 import type { MilestoneProgress } from "../../data/processors/goalHealth.js";
 import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
+import type { SessionExecutionSummary } from "../../data/processors/executionHistory.js";
 
 interface PlannedWorkout {
   date: string;
@@ -80,6 +81,7 @@ export function buildCoachUserPrompt(params: {
   } | null;
   milestoneProgress?: MilestoneProgress[] | null;
   recoveryPatterns?: RecoveryPattern[] | null;
+  recentKeySessions?: SessionExecutionSummary[] | null;
 }): string {
   const {
     metrics,
@@ -92,6 +94,7 @@ export function buildCoachUserPrompt(params: {
     existingPlan,
     milestoneProgress,
     recoveryPatterns,
+    recentKeySessions,
   } = params;
   const maxMinutes = metrics.todayMaxHours * 60;
 
@@ -161,6 +164,30 @@ ${recoveryPatterns.map((p) => `  - ${p.description} (confidence: ${Math.round(p.
 `
     : "";
 
+  // Unconditional — we don't yet know today's sport/energySystem (that's
+  // what this call decides), so this can't be filtered to "the exact type
+  // of session we're about to prescribe" in advance without a second LLM
+  // pass. Cheap DB reads either way; small enough to always include.
+  const recentKeySessionsSection = recentKeySessions?.length
+    ? `
+RECENT KEY SESSION HISTORY (how the athlete's last few quality sessions per sport actually went — use this to adjust today's prescription if it's a similar type and history shows the athlete struggled):
+${recentKeySessions
+  .map((s) => {
+    const parts = [
+      `${s.date} | ${s.sport} | ${s.energySystem ?? s.intensity ?? "key"}`,
+      `planned ${s.prescribedDurationMin ?? "?"}min, actual ${s.actualDurationMin ?? "?"}min`,
+      s.executionTag ? `execution: ${s.executionTag}` : null,
+      s.rpe != null ? `RPE ${s.rpe}/10` : null,
+      s.reflectionNote ? `athlete said: "${s.reflectionNote}"` : null,
+      s.athleteComments ? `note: "${s.athleteComments}"` : null,
+    ].filter(Boolean);
+    return `  ${parts.join(" · ")}`;
+  })
+  .join("\n")}
+If today's prescription is a similar type to one above and that history shows the athlete struggled (high RPE, execution "easier_than_prescribed", or a reflection/note indicating fatigue or pain), adjust today's target down and say why in rationale. Don't over-index on a single session — look for a pattern.
+`
+    : "";
+
   return `Prescribe today's workout based on the athlete's readiness and training context.
 
 Today: ${today}
@@ -191,8 +218,7 @@ Athlete is training ${metrics.trainingQuality.score >= 80 ? "excellently" : metr
   Summary: ${recovery.summary}
   Recommendation: ${recovery.recommendation}
   Flags: ${recovery.flags.length ? recovery.flags.join(", ") : "none"}
-${recoveryPatternsSection}
-
+${recoveryPatternsSection}${recentKeySessionsSection}
 TRAINING CYCLE:
   Week ${metrics.cycleWeekNumber}/4 — ${metrics.cycleWeekType} phase
   TSB (form): ${metrics.tsb} | ATL (fatigue): ${metrics.atl} | CTL (fitness): ${metrics.ctl}

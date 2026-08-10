@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { runChatAgentStreaming } from "../../agents/chat/agent.js";
+import { getOrCreateActiveThread, startNewThread } from "../../agents/chat/threads.js";
 import { db } from "../../db/client.js";
 
 const chat = new Hono();
@@ -34,18 +35,37 @@ const MessageSchema = z
     message: "message or attachment required",
   });
 
-/** POST /chat/threads — create a new conversation thread */
+/**
+ * GET /chat/threads/active?athleteId=... — resolve (or create) the
+ * athlete's current active thread and hydrate its history in one call.
+ * This is the normal way a chat UI should open — no thread list needed.
+ */
+chat.get("/threads/active", async (c) => {
+  const athleteId = c.req.query("athleteId");
+  if (!athleteId) return c.json({ error: "athleteId is required" }, 400);
+
+  try {
+    const result = await getOrCreateActiveThread(athleteId);
+    return c.json(result);
+  } catch (err) {
+    return c.json({ error: String(err) }, 500);
+  }
+});
+
+/**
+ * POST /chat/threads — start a brand-new thread and make it the athlete's
+ * active one ("clear context"). The previous thread and its messages are
+ * NOT deleted — they're just no longer where new messages go.
+ */
 chat.post("/threads", async (c) => {
   const body = StartThreadSchema.parse(await c.req.json());
 
-  const { data, error } = await db
-    .from("chat_threads")
-    .insert({ athlete_id: body.athleteId })
-    .select("id")
-    .single();
-
-  if (error) return c.json({ error: error.message }, 500);
-  return c.json({ threadId: data.id });
+  try {
+    const threadId = await startNewThread(body.athleteId);
+    return c.json({ threadId });
+  } catch (err) {
+    return c.json({ error: String(err) }, 500);
+  }
 });
 
 /** POST /chat/threads/:threadId/messages — send a message (streams SSE) */

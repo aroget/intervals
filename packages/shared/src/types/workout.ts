@@ -18,6 +18,7 @@ export interface PrescribedWorkout {
   durationMin: number | null;
   intensity: string | null;
   sessionType: string | null; // key | endurance | recovery | rest
+  energySystem: string | null; // recovery | base | tempo | threshold | vo2max | anaerobic
   hadDeviationFlag: boolean; // Was there a readiness warning?
   deviationSeverity: string | null; // moderate | major
   structure: string | null;

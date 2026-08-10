@@ -123,6 +123,55 @@ export function buildComplianceReport(
   };
 }
 
+export type ExecutionTag =
+  | "as_prescribed"
+  | "harder_than_prescribed"
+  | "easier_than_prescribed"
+  | "unplanned"
+  | "missed_prescription";
+
+/**
+ * Deterministic execution tag for a completed activity, derived from the
+ * same comparison buildComplianceReport already makes — reuses its
+ * thresholds (±10% duration, rpeVsIntensity mismatches) so the tag and
+ * complianceSummary text can never disagree with each other.
+ *
+ * Caller: daily.ts, right after computing yesterday's ComplianceReport,
+ * persists the result to activities.execution_tag. Only call this when a
+ * prescription actually existed for the day — if an activity has no
+ * matching prescription at all (an unplanned/extra session), the caller
+ * should use "unplanned" directly without a ComplianceReport to derive it
+ * from.
+ */
+export function deriveExecutionTag(
+  prescribed: PrescribedSummary,
+  report: ComplianceReport,
+): ExecutionTag {
+  if (report.wasRestDay) {
+    return prescribed.intensity === "rest"
+      ? "as_prescribed"
+      : "missed_prescription";
+  }
+  if (prescribed.intensity === "rest") {
+    // Trained despite a rest prescription.
+    return "harder_than_prescribed";
+  }
+  if (report.sportMatch === false) return "unplanned";
+
+  if (report.durationDeltaPct != null) {
+    if (report.durationDeltaPct < -10) return "easier_than_prescribed";
+    if (report.durationDeltaPct > 10) return "harder_than_prescribed";
+  }
+
+  if (report.rpe != null) {
+    const hint = rpeVsIntensity(report.rpe, prescribed.intensity ?? "unknown");
+    if (hint === "felt easier than expected") return "easier_than_prescribed";
+    if (hint) return "harder_than_prescribed"; // the other two hints are both "harder than intended"
+  }
+
+  return "as_prescribed";
+}
+
 // Sport normalization now uses centralized function from mapper.ts
 
 function rpeVsIntensity(rpe: number, intensity: string): string {

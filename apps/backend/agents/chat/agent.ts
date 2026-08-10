@@ -5,8 +5,13 @@ import {
   chat,
   getVisionModel,
 } from "../llm/adapter.js";
-import { buildChatSystemPrompt } from "./prompt.js";
+import {
+  buildChatStaticPrompt,
+  buildChatDailyContext,
+  buildCrossSessionSystemMessage,
+} from "./prompt.js";
 import { extractActionItems, createActionItemsChunkFilter } from "./actionItems.js";
+import { getThreadContext } from "./contextWindow.js";
 import { getWellnessWindow } from "../tools/getWellnessWindow.js";
 import { getWorkoutHistory } from "../tools/getWorkoutHistory.js";
 import { getActivityIntervals } from "../tools/getActivityIntervals.js";
@@ -24,6 +29,7 @@ import { getReadinessPrediction } from "../tools/getReadinessPrediction.js";
 import { getComplianceFrictions } from "../tools/getComplianceFrictions.js";
 import { proposeMilestones } from "../tools/proposeMilestones.js";
 import { getGoalProgress } from "../tools/getGoalProgress.js";
+import { saveWorkoutReflection } from "../tools/saveWorkoutReflection.js";
 import { db } from "../../db/client.js";
 import {
   loadProfile,
@@ -262,6 +268,55 @@ async function buildGoalContext(athleteId: string): Promise<string> {
 }
 
 /**
+ * Flags the single most recent completed key session (last ~6 days) with
+ * no athlete-provided reflection_note yet, so the model can naturally ask
+ * about it (see SESSION REFLECTIONS in prompt.ts). Deliberately surfaces
+ * only the most recent one, not a backlog of every unreflected session —
+ * this is a nudge, not the only capture path; saveWorkoutReflection also
+ * fires if the athlete brings up how a session went unprompted.
+ */
+async function buildUnreflectedSessionContext(
+  athleteId: string,
+): Promise<string> {
+  try {
+    const since = new Date();
+    since.setDate(since.getDate() - 6);
+    const sinceStr = since.toISOString().slice(0, 10);
+
+    const [activities, prescriptions] = await Promise.all([
+      loadActivities(athleteId, 6),
+      loadPrescribedWorkouts(athleteId, { from: sinceStr }),
+    ]);
+
+    const mostRecent = activities
+      .filter((a) => a.reflectionNote == null)
+      .map((a) => ({
+        activity: a,
+        prescription: prescriptions.find(
+          (p) => p.workoutDate === a.activityDate,
+        ),
+      }))
+      .filter((c) => c.prescription?.sessionType === "key")
+      .sort((a, b) =>
+        a.activity.activityDate < b.activity.activityDate ? 1 : -1,
+      )[0];
+
+    if (!mostRecent) return "";
+
+    const { activity, prescription } = mostRecent;
+    return `UNREFLECTED KEY SESSION:
+  ${activity.activityDate}: ${activity.sport} — ${prescription?.durationMin ?? "?"}min, ${prescription?.energySystem ?? prescription?.intensity ?? "key"} session. Execution: ${activity.executionTag ?? "not yet analyzed"}.
+  No reflection captured from the athlete yet — see SESSION REFLECTIONS above for how to handle this.`;
+  } catch (err) {
+    console.warn(
+      "[chat] buildUnreflectedSessionContext failed (non-fatal):",
+      err,
+    );
+    return "";
+  }
+}
+
+/**
  * Summarizes a thread that has grown long and stores it in agent_memories
  * so future sessions can find it via semantic search.
  */
@@ -361,39 +416,60 @@ export async function runChatAgent(params: {
   } = params;
   const turnStartedAt = new Date();
 
-  // Load current thread history + cross-session context + schedule context in parallel
-  const [{ data: history }, crossSessionContext, scheduleContext, goalContext] =
-    await Promise.all([
-      db
-        .from("chat_messages")
-        .select("role, content")
-        .eq("thread_id", threadId)
-        .order("created_at", { ascending: true })
-        .limit(40),
-      buildCrossSessionContext(athleteId, userMessage),
-      buildScheduleContext(athleteId),
-      buildGoalContext(athleteId),
-    ]);
+  // Load bounded thread context (recent window + rolling summary, see
+  // contextWindow.ts) + cross-session context + schedule context in parallel
+  const [
+    threadContext,
+    crossSessionContext,
+    scheduleContext,
+    goalContext,
+    unreflectedSessionContext,
+  ] = await Promise.all([
+    getThreadContext(threadId),
+    buildCrossSessionContext(athleteId, userMessage),
+    buildScheduleContext(athleteId),
+    buildGoalContext(athleteId),
+    buildUnreflectedSessionContext(athleteId),
+  ]);
 
+  // Ordered most-stable-first, most-volatile-last: everything up through
+  // recentMessages stays a byte-identical, cacheable prefix across every
+  // turn within the same day (until the next fold shifts recentMessages,
+  // or daily.ts's next run changes scheduleContext/goalContext) — only
+  // crossSessionContext (semantic search on THIS message) and the new
+  // user turn are guaranteed fresh every single call. See prompt.ts and
+  // contextWindow.ts headers for why this ordering matters here
+  // specifically (OpenRouter → DeepSeek auto-caches a repeated prefix).
   const messages: Message[] = [
     {
       role: "system",
-      content: buildChatSystemPrompt(
-        athleteName,
-        athleteGoals,
-        crossSessionContext,
+      content: buildChatStaticPrompt(athleteName, athleteGoals, coachingNotes ?? null),
+    },
+    {
+      role: "system",
+      content: buildChatDailyContext(
         scheduleContext,
-        coachingNotes ?? null,
         goalContext,
+        unreflectedSessionContext,
       ),
     },
-    ...(
-      (history ?? []) as { role: "user" | "assistant"; content: string }[]
-    ).map((m) => ({
+  ];
+  if (threadContext.rollingSummary) {
+    messages.push({
+      role: "system",
+      content: `EARLIER IN THIS CONVERSATION (summarized as it grew, so this doesn't re-send the entire history every turn):\n${threadContext.rollingSummary}`,
+    });
+  }
+  messages.push(
+    ...threadContext.recentMessages.map((m) => ({
       role: m.role as "user" | "assistant",
       content: m.content,
     })),
-  ];
+    {
+      role: "system",
+      content: buildCrossSessionSystemMessage(crossSessionContext),
+    },
+  );
 
   const { content: userContent, persistedText } = await buildUserContent(
     userMessage,
@@ -419,6 +495,7 @@ export async function runChatAgent(params: {
     bindAthleteId(getComplianceFrictions, athleteId),
     bindAthleteId(proposeMilestones, athleteId),
     bindAthleteId(getGoalProgress, athleteId),
+    bindAthleteId(saveWorkoutReflection, athleteId),
   ] as AgentTool[];
 
   const rawReply = await runWithTools(messages, tools, { temperature: 0.6 });
@@ -436,7 +513,7 @@ export async function runChatAgent(params: {
     .eq("id", threadId);
 
   // Summarize thread if it's grown long (fire-and-forget)
-  const messageCount = (history?.length ?? 0) + 2;
+  const messageCount = threadContext.totalMessageCount + 2;
   summarizeThreadIfNeeded(threadId, athleteId, messageCount).catch(
     console.error,
   );
@@ -474,38 +551,53 @@ export async function runChatAgentStreaming(
   } = params;
   const turnStartedAt = new Date();
 
-  const [{ data: history }, crossSessionContext, scheduleContext, goalContext] =
-    await Promise.all([
-      db
-        .from("chat_messages")
-        .select("role, content")
-        .eq("thread_id", threadId)
-        .order("created_at", { ascending: true })
-        .limit(40),
-      buildCrossSessionContext(athleteId, userMessage),
-      buildScheduleContext(athleteId),
-      buildGoalContext(athleteId),
-    ]);
+  const [
+    threadContext,
+    crossSessionContext,
+    scheduleContext,
+    goalContext,
+    unreflectedSessionContext,
+  ] = await Promise.all([
+    getThreadContext(threadId),
+    buildCrossSessionContext(athleteId, userMessage),
+    buildScheduleContext(athleteId),
+    buildGoalContext(athleteId),
+    buildUnreflectedSessionContext(athleteId),
+  ]);
 
+  // See runChatAgent above for why the ordering here matters (most-stable
+  // first, most-volatile last — OpenRouter → DeepSeek auto-caches a
+  // repeated prefix, but only while it's actually unchanged call to call).
   const messages: Message[] = [
     {
       role: "system",
-      content: buildChatSystemPrompt(
-        athleteName,
-        athleteGoals,
-        crossSessionContext,
+      content: buildChatStaticPrompt(athleteName, athleteGoals, coachingNotes ?? null),
+    },
+    {
+      role: "system",
+      content: buildChatDailyContext(
         scheduleContext,
-        coachingNotes ?? null,
         goalContext,
+        unreflectedSessionContext,
       ),
     },
-    ...(
-      (history ?? []) as { role: "user" | "assistant"; content: string }[]
-    ).map((m) => ({
+  ];
+  if (threadContext.rollingSummary) {
+    messages.push({
+      role: "system",
+      content: `EARLIER IN THIS CONVERSATION (summarized as it grew, so this doesn't re-send the entire history every turn):\n${threadContext.rollingSummary}`,
+    });
+  }
+  messages.push(
+    ...threadContext.recentMessages.map((m) => ({
       role: m.role as "user" | "assistant",
       content: m.content,
     })),
-  ];
+    {
+      role: "system",
+      content: buildCrossSessionSystemMessage(crossSessionContext),
+    },
+  );
 
   const { content: userContent, persistedText } = await buildUserContent(
     userMessage,
@@ -531,6 +623,7 @@ export async function runChatAgentStreaming(
     bindAthleteId(getComplianceFrictions, athleteId),
     bindAthleteId(proposeMilestones, athleteId),
     bindAthleteId(getGoalProgress, athleteId),
+    bindAthleteId(saveWorkoutReflection, athleteId),
   ] as AgentTool[];
 
   // The adapter may deliver the final generation as one atomic chunk (the
@@ -564,7 +657,7 @@ export async function runChatAgentStreaming(
     .update({ updated_at: new Date().toISOString() })
     .eq("id", threadId);
 
-  const messageCount = (history?.length ?? 0) + 2;
+  const messageCount = threadContext.totalMessageCount + 2;
   summarizeThreadIfNeeded(threadId, athleteId, messageCount).catch(
     console.error,
   );

@@ -58,6 +58,8 @@ function makeActivity(
     athleteComments: null,
     rpe: null,
     sessionType: null,
+    executionTag: null,
+    reflectionNote: null,
     paceLoad: null,
     hrLoad: null,
     powerLoad: null,

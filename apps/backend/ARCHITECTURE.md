@@ -20,13 +20,27 @@ runSync()  (data/sync/pipeline.ts)
       ▼
 runDailyAnalysis()  (agents/daily.ts)
   - runRecoveryAgent  → daily_analyses (insert)
+  - deriveExecutionTag (workoutCompliance.ts) → activities.execution_tag
+    for YESTERDAY's activity — deterministic, no LLM
   - runCoachAgent     → prescribed_workouts (insert/update)
+    - fed getRecentKeySessions (data/processors/executionHistory.ts):
+      last 2 key sessions per sport, pairing prescribed_workouts +
+      activities (execution_tag + chat-captured reflection_note)
   - goal_milestones.status transitions (achieved/missed)
   - agent_memories (prescription summary)
       │
       ▼
 prescribed_workouts row the athlete sees on the dashboard
 ```
+
+Separately, the athlete's own qualitative account of a session ("legs were
+dead by interval 3") is captured via chat, not Intervals.icu — the
+`saveWorkoutReflection` tool writes `activities.reflection_note`, nudged by
+a system-prompt block (`buildUnreflectedSessionContext` in chat/agent.ts)
+that flags the single most recent key session missing one. This is a
+deliberate choice: `activities.athlete_comments` (from Intervals.icu's own
+comment field) is a secondary source at best, since the athlete may never
+use it.
 
 `runSync()` and `runDailyAnalysis()` are chained by exactly one function —
 `runFullDailyCycle()` (agents/dailyCycle.ts) — used by every entry point
@@ -43,6 +57,21 @@ same tables as the daily pipeline (see matrix below) but through its own
 context builders and ~17 bound tools, and it's the only agent that reads
 `agent_memories` — memories written during the daily cycle are invisible to
 the Coach Agent's own prescriptions unless a human asks chat about them.
+
+**Chat's message array is ordered deliberately, most-stable-first:**
+`buildChatStaticPrompt` (persona/rules/tools — changes only if the athlete
+edits their profile) → `buildChatDailyContext` (schedule/goals/unreflected
+sessions — changes ~once a day) → rolling summary if any (changes only at
+a fold, see `contextWindow.ts`) → the append-only recent-messages window →
+`buildCrossSessionSystemMessage` (semantic search on THIS message — the
+only thing guaranteed to change every single turn) → the new user message.
+This exists because this app routes through OpenRouter → DeepSeek, which
+caches automatically on a repeated prefix — but a cache only helps if
+everything up to some point is byte-identical to the previous call, so the
+one part that's always different is deliberately placed last, not
+sandwiched in the middle where it would invalidate everything after it too.
+(This is an expected-benefit design, not something measured — nothing in
+this codebase currently tracks actual cache hit rate.)
 
 ## Entry points
 
@@ -78,21 +107,28 @@ more than one **W** entry means the columns are split — see the note.
 
 | Table | Writers | Readers | Notes |
 |---|---|---|---|
-| `activities` | data/sync/pipeline.ts (upsert from Intervals.icu); analysis.ts (`post_workout_analysis` cache) | daily.ts, chat/agent.ts, coach/agent.ts (via recentActivities), complianceFriction.ts, blockAnalysis.ts, chartData.ts | Accessed via `loadActivities` (db/loaders.ts) almost everywhere. `activities.session_type` is a dead column — never written. |
+| `activities` | data/sync/pipeline.ts (upsert from Intervals.icu); analysis.ts (`post_workout_analysis` cache); daily.ts (**sole writer** of `execution_tag`, deterministic); chat's `saveWorkoutReflection` tool (**sole writer** of `reflection_note`) | daily.ts, chat/agent.ts, coach/agent.ts (via recentActivities + executionHistory.ts), complianceFriction.ts, blockAnalysis.ts, chartData.ts | Accessed via `loadActivities` (db/loaders.ts) almost everywhere. `activities.session_type` is still a dead column — never written (not to be confused with the new `execution_tag`, which is). |
 | `wellness_logs` | data/sync/pipeline.ts | daily.ts, blockSummary.ts, chartData.ts (via `loadWellness`) | |
 | `activity_intervals` | data/sync/pipeline.ts | analysis.ts (`post_workout_analysis`), getActivityIntervals tool | Never read by daily.ts/coach — interval-level execution data doesn't feed prescriptions today. |
-| `prescribed_workouts` | daily.ts (today's prescription); regenerateWorkout.ts (on-demand replan) | chat/agent.ts, coach/agent.ts (existingPlan/upcomingWorkouts), complianceFriction.ts, blockAnalysis.ts, blockSummary.ts, getPrescribedWorkouts tool | Centralized behind `loadPrescribedWorkouts` (db/loaders.ts) + shared `PrescribedWorkout` type. `analysis.ts`'s `/today`/`/upcoming` routes intentionally stay on raw snake_case selects — that's the public API contract the frontend already consumes. |
+| `prescribed_workouts` | daily.ts (today's prescription); regenerateWorkout.ts (on-demand replan) | chat/agent.ts, coach/agent.ts (existingPlan/upcomingWorkouts + executionHistory.ts), complianceFriction.ts, blockAnalysis.ts, blockSummary.ts, getPrescribedWorkouts tool | Centralized behind `loadPrescribedWorkouts` (db/loaders.ts) + shared `PrescribedWorkout` type, which now also carries `energySystem` (promoted from `agent_output` for the same filterability reason `session_type`/`intensity` were). `analysis.ts`'s `/today`/`/upcoming` routes intentionally stay on raw snake_case selects — that's the public API contract the frontend already consumes. |
 | `daily_analyses` | daily.ts (insert only, never updates) | chat/agent.ts, blockSummary.ts, chartData.ts, getDailyAnalyses tool, workout.ts | Centralized behind `loadDailyAnalyses`/`loadDailyAnalysis`. `analysis.ts`'s per-endpoint narrow reads (`/today`, `/history`, `/training-quality*`) are intentionally NOT migrated — each is a self-contained, single-purpose client-facing read, lower drift risk than the internal agent-facing call sites were. |
 | `goal_milestones` | daily.ts (**sole writer of `.status`**); blockSummary.ts (**sole writer of `.checkpoints`**); proposeMilestones.ts (insert on confirm) | chat/agent.ts, getGoalProgress tool, goals.ts route | Centralized behind `loadGoalMilestones`. The status/checkpoints split is intentional and load-bearing — see the comment in blockSummary.ts before changing either writer. |
 | `athlete_profiles` | setup.ts, athlete.ts (PUT), data/sync/pipeline.ts (thresholds only) | almost everywhere, via `loadProfile` | `GET /athlete/:id` and `getCyclePosition` tool now route through `loadProfile` too (previously bypassed it with raw snake_case selects). |
-| `chat_messages` / `chat_threads` | agents/chat/agent.ts | agents/chat/agent.ts, chat.ts route | No shared loader yet — shapes are consistent today but there's no typed contract enforcing that. Lower priority per the last sweep (single consumer family). |
+| `chat_messages` / `chat_threads` | agents/chat/agent.ts (messages); agents/chat/threads.ts (thread creation); agents/chat/contextWindow.ts (**sole writer** of `chat_threads.rolling_summary`/`.summarized_message_count`) | agents/chat/agent.ts, chat.ts route, agents/chat/threads.ts, agents/chat/contextWindow.ts | No shared loader yet — shapes are consistent today but there's no typed contract enforcing that. Lower priority per the last sweep (single consumer family). `contextWindow.ts` bounds per-turn LLM context: an append-only raw window (grows turn to turn, folded back to ~8 messages in one batch once it passes ~20 — not a continuously-sliding window, which would invalidate provider prompt caching every turn) plus a rolling summary of everything already folded. Otherwise a persisted thread (see `threads.ts` above) would resend its ENTIRE history every turn forever, unbounded cost growth. Distinct from the one-time `chat_summary` `agent_memories` write in agent.ts, which is for OTHER future threads to find via semantic search, not this one's own context. |
+| `athlete_profiles.active_chat_thread_id` | agents/chat/threads.ts (**sole writer**) | agents/chat/threads.ts | Server-side "which thread is the athlete currently on" — resolved via `GET /chat/threads/active`, reset via `POST /chat/threads` ("clear context" in the UI). Not part of the general `AthleteProfile` shared type — it's chat-feature-internal state, deliberately kept out of `loadProfile`. `ON DELETE SET NULL` on the FK means a deleted thread naturally clears this rather than dangling. |
 | `block_summaries` | agents/blockSummary.ts | getBlockHistory tool | Single reader today — no loader yet, same reasoning as chat_messages. |
 | `agent_memories` | daily.ts, chat/agent.ts (saveMemory tool + thread-summary), memory/embedder.ts | chat/agent.ts only (direct recency query + `match_memories` semantic search) | **Not read by daily.ts/coach/agent.ts** — this is the biggest gap if you want the Coach Agent itself to "remember" things across days; today only chat surfaces it. |
 
 ## Known gaps / deliberately deferred (not fixed in this pass)
 
-- `agent_memories` isn't read by the daily prescription pipeline — see note above.
-- `activity_intervals` (pace/power/HR per rep) is synced for every run/ride but never compared against what was prescribed.
+- `agent_memories` still isn't read by the daily prescription pipeline. The
+  execution-tag/reflection mechanism above closes an analogous loop for
+  workout execution specifically, but through `activities.execution_tag`/
+  `.reflection_note` + `executionHistory.ts`, NOT through `agent_memories` —
+  a general "coach remembers arbitrary things across days" gap is still open.
+- `activity_intervals` (pace/power/HR per rep) is synced for every run/ride but never compared against what was prescribed — `execution_tag` is derived from duration/TSS/RPE only (workoutCompliance.ts), not interval-level execution.
+- The reflection capture (`saveWorkoutReflection`) only fires through chat — an athlete who never opens chat will only ever have the deterministic `execution_tag`, never a `reflection_note`. No backfill was built for either column; both are forward-only from whenever this shipped.
 - `post_workout_analysis` (analysis.ts) is generated on-demand from the UI and cached, but nothing else in the backend reads it back.
 - `chat_messages`/`chat_threads`/`block_summaries` don't have dedicated loaders yet (low risk today — revisit if a second consumer shows up).
+- The rolling-summary fold in `contextWindow.ts` only fires once 10+ messages have overflowed the recent window — a burst right at that boundary could theoretically fire on back-to-back turns before settling, but never more than that (it always folds the full overflow, not a fixed chunk, so it can't fall behind).
 - `analysis.ts`'s many narrow, single-purpose `daily_analyses`/`prescribed_workouts` reads that serve exactly one client-facing endpoint were left as raw selects rather than migrated to loaders, to avoid touching public API response shapes.

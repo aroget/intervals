@@ -6,6 +6,7 @@ import type { RecoveryOutput } from "../recovery/schema.js";
 import type { ComplianceReport } from "../../data/processors/workoutCompliance.js";
 import type { MilestoneProgress } from "../../data/processors/goalHealth.js";
 import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
+import type { SessionExecutionSummary } from "../../data/processors/executionHistory.js";
 
 /**
  * Coach Agent — uses recovery analysis + athlete profile + cycle position to
@@ -42,6 +43,7 @@ export async function runCoachAgent(params: {
   } | null;
   milestoneProgress?: MilestoneProgress[] | null;
   recoveryPatterns?: RecoveryPattern[] | null;
+  recentKeySessions?: SessionExecutionSummary[] | null;
 }): Promise<CoachOutput> {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
 
@@ -70,6 +72,7 @@ export async function runCoachAgent(params: {
           existingPlan: params.existingPlan,
           milestoneProgress: params.milestoneProgress,
           recoveryPatterns: params.recoveryPatterns,
+          recentKeySessions: params.recentKeySessions,
         }),
       },
     ],

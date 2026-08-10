@@ -6,6 +6,7 @@ import {
   loadDailyAnalysis,
 } from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
+import { getRecentKeySessions } from "../../data/processors/executionHistory.js";
 import { runRecoveryAgent } from "../../agents/recovery/agent.js";
 import { runCoachAgent } from "../../agents/coach/agent.js";
 import { createWorkoutEvent } from "../../data/intervals/client.js";
@@ -70,6 +71,7 @@ workout.post("/:athleteId/generate", async (c) => {
   }
 
   const recentActivities = activities.slice(-14);
+  const recentKeySessions = await getRecentKeySessions(athleteId);
   const generated = await runCoachAgent({
     profile,
     metrics,
@@ -77,6 +79,7 @@ workout.post("/:athleteId/generate", async (c) => {
     recentActivities,
     today,
     userRequest: { sport, durationMin, notes },
+    recentKeySessions,
   });
 
   return c.json({ workout: generated, recovery });

@@ -26,11 +26,15 @@ import {
   loadGoalMilestones,
 } from "../db/loaders.js";
 import { buildComputedMetrics } from "../data/processors/readiness.js";
-import { buildComplianceReport } from "../data/processors/workoutCompliance.js";
+import {
+  buildComplianceReport,
+  deriveExecutionTag,
+} from "../data/processors/workoutCompliance.js";
 import {
   analyzeAllRecoveryPatterns,
   type RecoveryPattern,
 } from "../data/processors/recoveryPatterns.js";
+import { getRecentKeySessions } from "../data/processors/executionHistory.js";
 import { fromActivityRow } from "../data/intervals/mapper.js";
 import { calculateBlockCompliance } from "../data/processors/weeklyCompliance.js";
 import {
@@ -304,6 +308,36 @@ export async function runDailyAnalysis(
     );
   }
 
+  // ── Execution tag ──────────────────────────────────────────────────────────
+  // Deterministic (no LLM) — feeds executionHistory.ts's "recent key session
+  // history" the Coach Agent reads before prescribing similar sessions.
+  // Only meaningful when there's an activity row to attach it to; a missed/
+  // rest day with nothing logged has nothing to tag.
+  if (yesterdayActivityRaw) {
+    const executionTag =
+      yesterdayPrescription && compliance
+        ? deriveExecutionTag(
+            {
+              date: yesterdayStr,
+              sport: yesterdayPrescription.sport,
+              durationMin: yesterdayPrescription.duration_min,
+              intensity: yesterdayPrescription.intensity,
+            },
+            compliance,
+          )
+        : "unplanned"; // logged an activity with no matching prescription at all
+
+    const { error: tagError } = await db
+      .from("activities")
+      .update({ execution_tag: executionTag })
+      .eq("id", (yesterdayActivityRaw as { id: string }).id);
+    if (tagError) {
+      console.warn("[daily] Failed to set execution_tag (non-fatal):", tagError.message);
+    } else {
+      console.log(`[daily] Execution tag for ${yesterdayStr}: ${executionTag}`);
+    }
+  }
+
   // ── Goal milestones ─────────────────────────────────────────────────────────
   // daily.ts is the sole writer of goal_milestones.status (blockSummary.ts
   // owns .checkpoints) — partial .update() calls only, so the two writers
@@ -381,6 +415,7 @@ export async function runDailyAnalysis(
       : null;
 
   const recentActivities = activities.slice(-14);
+  const recentKeySessions = await getRecentKeySessions(athleteId);
   const workout = await runCoachAgent({
     profile,
     metrics,
@@ -392,6 +427,7 @@ export async function runDailyAnalysis(
     existingPlan,
     milestoneProgress,
     recoveryPatterns,
+    recentKeySessions,
   });
   console.log(
     `[daily] Workout: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,
@@ -412,6 +448,7 @@ export async function runDailyAnalysis(
           duration_min: workout.durationMin,
           intensity: workout.intensity,
           session_type: workout.sessionType ?? null,
+          energy_system: workout.energySystem ?? null,
           structure: workout.workoutStructure,
           rationale: workout.rationale,
           agent_output: workout,
@@ -431,6 +468,7 @@ export async function runDailyAnalysis(
         duration_min: workout.durationMin,
         intensity: workout.intensity,
         session_type: workout.sessionType ?? null,
+        energy_system: workout.energySystem ?? null,
         structure: workout.workoutStructure,
         rationale: workout.rationale,
         agent_output: workout,
@@ -528,6 +566,10 @@ export async function replanWeekWorkouts(
     .eq("athlete_id", athleteId)
     .in("workout_date", dates);
 
+  // Fetched once and reused every iteration — it's about the athlete's
+  // past sessions, unaffected by what this loop is about to plan.
+  const recentKeySessions = await getRecentKeySessions(athleteId);
+
   const planned: {
     date: string;
     sport: string;
@@ -557,6 +599,7 @@ export async function replanWeekWorkouts(
         durationMin: p.durationMin,
         intensity: p.intensity,
       })),
+      recentKeySessions,
     });
 
     await db.from("prescribed_workouts").insert({
@@ -566,6 +609,7 @@ export async function replanWeekWorkouts(
       duration_min: workout.durationMin,
       intensity: workout.intensity,
       session_type: workout.sessionType ?? null,
+      energy_system: workout.energySystem ?? null,
       structure: workout.workoutStructure,
       rationale: workout.rationale,
       agent_output: workout,

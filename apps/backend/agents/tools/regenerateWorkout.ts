@@ -6,6 +6,7 @@ import {
   loadPrescribedWorkouts,
 } from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
+import { getRecentKeySessions } from "../../data/processors/executionHistory.js";
 import { runCoachAgent } from "../coach/agent.js";
 import { createPendingAction } from "./pendingActions.js";
 import type { AgentTool } from "../llm/types.js";
@@ -39,13 +40,15 @@ export async function applyRegenerateWorkout({
       return d.toISOString().slice(0, 10);
     })();
 
-    const [profile, logs, activities, weekContext] = await Promise.all([
-      loadProfile(athleteId),
-      loadWellness(athleteId, 60, date),
-      loadActivities(athleteId, 90, date),
-      // Load the rest of the week for sport-rotation context (excluding the target date)
-      loadPrescribedWorkouts(athleteId, { from: weekFrom, to: weekTo }),
-    ]);
+    const [profile, logs, activities, weekContext, recentKeySessions] =
+      await Promise.all([
+        loadProfile(athleteId),
+        loadWellness(athleteId, 60, date),
+        loadActivities(athleteId, 90, date),
+        // Load the rest of the week for sport-rotation context (excluding the target date)
+        loadPrescribedWorkouts(athleteId, { from: weekFrom, to: weekTo }),
+        getRecentKeySessions(athleteId),
+      ]);
 
     const upcomingWorkouts = weekContext
       .filter((w) => w.workoutDate !== date)
@@ -92,6 +95,7 @@ export async function applyRegenerateWorkout({
       today: date,
       userRequest: { notes },
       upcomingWorkouts,
+      recentKeySessions,
     });
 
     // Delete existing prescription for this date, then insert the new one
@@ -112,6 +116,8 @@ export async function applyRegenerateWorkout({
       sport: workout.sport,
       duration_min: workout.durationMin,
       intensity: workout.intensity,
+      session_type: workout.sessionType ?? null,
+      energy_system: workout.energySystem ?? null,
       structure: workout.workoutStructure,
       rationale: workout.rationale,
       agent_output: workout,

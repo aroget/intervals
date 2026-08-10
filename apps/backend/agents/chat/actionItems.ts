@@ -2,7 +2,7 @@ const ACTION_ITEMS_BLOCK = /\n?ACTION_ITEMS:\s*\n((?:[ \t]*[-*]|\d+\.)\s+.+(?:\n
 
 /**
  * Strips a trailing `ACTION_ITEMS:` block (up to 3 bullet items) from the
- * model's reply and returns it separately. See buildChatSystemPrompt for the
+ * model's reply and returns it separately. See buildChatStaticPrompt for the
  * expected format — the model is instructed to include this block only when
  * there's a concrete follow-up worth flagging, never on every reply.
  */
