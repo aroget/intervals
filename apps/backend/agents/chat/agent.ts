@@ -398,8 +398,8 @@ async function summarizeThreadIfNeeded(
  *         (recordAthleteFact tool).
  *
  * NOTE: unlike coach/agent.ts and recovery/agent.ts, this is the only agent
- * that reads agent_memories directly. The Coach Agent reads recent
- * chat/notes via loadConversationContext (interim).
+ * that reads agent_memories directly. The Coach Agent gets the notebook and
+ * the recent chat tail via buildAthleteContext (agents/planning).
  *
  * Streams the final generation token-by-token via `onChunk` and returns the
  * full reply string. Use this from the API route to pipe SSE to the client.

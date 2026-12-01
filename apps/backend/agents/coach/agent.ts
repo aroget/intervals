@@ -49,6 +49,7 @@ export async function runCoachAgent(params: {
   recentKeySessions?: SessionExecutionSummary[] | null;
   conversationContext?: string | null;
   constraints?: DayConstraints;
+  onFallback?: () => void;
 }): Promise<CoachOutput> {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
 
@@ -91,6 +92,7 @@ export async function runCoachAgent(params: {
   } catch (err) {
     if (err instanceof StructuredValidationError && params.constraints) {
       console.warn(`[coach] no compliant prescription after retries (${err.violation}) — using the safe fallback`);
+      params.onFallback?.();
       return safeFallbackPrescription(params.constraints, params.profile.disciplines?.[0] ?? null);
     }
     throw err;

@@ -15,7 +15,7 @@
  *         blockSummary.ts owns .checkpoints, see its header), agent_memories.
  */
 import { todayFor } from "../utils/dates.js";
-import { loadConversationContext } from "./chat/conversationContext.js";
+import { buildAthleteContext } from "./planning/athleteContext.js";
 import "dotenv/config";
 import { db } from "../db/client.js";
 import {
@@ -54,9 +54,6 @@ import {
 } from "../data/processors/goalHealth.js";
 import { evaluateLoadGate } from "../data/processors/loadGate.js";
 import { computeCurrentBlockBounds } from "../data/processors/cycleTracker.js";
-import {
-  constraintsFromReadiness,
-} from "./prescriptions/constraints.js";
 import { planDailyWrite, isLocked } from "./prescriptions/decide.js";
 import { savePrescription } from "./prescriptions/save.js";
 import { prescriptionDeps, reconcileDeps } from "./prescriptions/prescriptionDeps.js";
@@ -415,7 +412,9 @@ export async function runDailyAnalysis(
   }
 
   // ── Coach Agent ────────────────────────────────────────────────────────────
-  const constraints = constraintsFromReadiness(recovery.readiness);
+  const ctx = await buildAthleteContext(athleteId, today, recovery.readiness, metrics.todayMaxHours * 60);
+  const constraints = ctx.constraints;
+  let fallbackUsed = false;
   const isToday = today === todayFor(profile.timezone ?? "UTC", now);
   const rxDeps = prescriptionDeps();
   const current = await rxDeps.loadRow(athleteId, today); // fresh read; not the pre-LLM snapshot
@@ -463,8 +462,12 @@ export async function runDailyAnalysis(
     milestoneProgress,
     recoveryPatterns,
     recentKeySessions,
-    conversationContext: await loadConversationContext(athleteId),
+    conversationContext: ctx.contextText || null,
+    userRequest: ctx.plannedRequest ?? undefined,
     constraints,
+    onFallback: () => {
+      fallbackUsed = true;
+    },
   });
   console.log(
     `[daily] Workout: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,
@@ -584,9 +587,8 @@ export async function replanWeekWorkouts(
 
   // Nothing is deleted: locked (pushed/confirmed) days are skipped by the single write path.
   const rxDeps = prescriptionDeps();
-  // Today's readiness only constrains today; other days have no readiness-based limit (notebook effects arrive in Phase 3b).
+  // Today's readiness only constrains the analysis date; other days get "moderate" plus their own notebook effects.
   const analysisDate = latestAnalysis?.analysisDate ?? null;
-  const constraintsFor = (date: string) => constraintsFromReadiness(date === analysisDate ? recoveryContext.readiness : "moderate");
   let skipped = 0;
 
   // Fetched once and reused every iteration — it's about the athlete's
@@ -621,13 +623,21 @@ export async function replanWeekWorkouts(
       today: date,
     });
 
+    const ctx = await buildAthleteContext(
+      athleteId,
+      date,
+      date === analysisDate ? recoveryContext.readiness : "moderate",
+      metrics.todayMaxHours * 60,
+    );
+
     const workout = await runCoachAgent({
       profile,
       metrics,
       recovery: recoveryContext,
       recentActivities: activities.slice(-14),
       today: date,
-      userRequest: notes ? { notes } : undefined,
+      // An explicit request wins over a session the athlete planned in the notebook.
+      userRequest: notes ? { notes } : (ctx.plannedRequest ?? undefined),
       upcomingWorkouts: context.map((p) => ({
         date: p.date,
         sport: p.sport,
@@ -635,7 +645,8 @@ export async function replanWeekWorkouts(
         intensity: p.intensity,
       })),
       recentKeySessions,
-      constraints: constraintsFor(date),
+      conversationContext: ctx.contextText || null,
+      constraints: ctx.constraints,
     });
 
     const saved = await savePrescription(

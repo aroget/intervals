@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { loadConversationContext } from "../../agents/chat/conversationContext.js";
+import { buildAthleteContext } from "../../agents/planning/athleteContext.js";
 import {
   loadProfile,
   loadWellness,
@@ -78,6 +78,7 @@ workout.post("/:athleteId/generate", async (c) => {
 
   const recentActivities = activities.slice(-14);
   const recentKeySessions = await getRecentKeySessions(athleteId);
+  const ctx = await buildAthleteContext(athleteId, today, recovery.readiness, metrics.todayMaxHours * 60);
   const generated = await runCoachAgent({
     profile,
     metrics,
@@ -86,7 +87,8 @@ workout.post("/:athleteId/generate", async (c) => {
     today,
     userRequest: { sport, durationMin, notes },
     recentKeySessions,
-    conversationContext: await loadConversationContext(athleteId),
+    conversationContext: ctx.contextText || null,
+    constraints: ctx.constraints,
   });
 
   return c.json({ workout: generated, recovery });

@@ -1,9 +1,8 @@
 import { savePrescription } from "../prescriptions/save.js";
 import { prescriptionDeps, reconcileDeps } from "../prescriptions/prescriptionDeps.js";
 import { reconcileCommitted } from "../prescriptions/reconcile.js";
-import { constraintsFromReadiness } from "../prescriptions/constraints.js";
 import type { RecoveryOutput } from "../recovery/schema.js";
-import { loadConversationContext } from "../chat/conversationContext.js";
+import { buildAthleteContext } from "../planning/athleteContext.js";
 import {
   loadProfile,
   loadWellness,
@@ -98,7 +97,7 @@ export async function applyRegenerateWorkout({
         flags: [],
         confidence: 0.8,
       };
-    const constraints = constraintsFromReadiness(recovery.readiness);
+    const ctx = await buildAthleteContext(athleteId, date, recovery.readiness, metrics.todayMaxHours * 60);
 
     const workout = await runCoachAgent({
       profile,
@@ -106,11 +105,12 @@ export async function applyRegenerateWorkout({
       recovery,
       recentActivities: activities.slice(-14),
       today: date,
-      userRequest: { notes },
+      // The athlete's explicit request wins; a planned session is only a fallback when there are no notes.
+      userRequest: notes ? { notes } : (ctx.plannedRequest ?? undefined),
       upcomingWorkouts,
       recentKeySessions,
-      conversationContext: await loadConversationContext(athleteId),
-      constraints,
+      conversationContext: ctx.contextText || null,
+      constraints: ctx.constraints,
     });
 
     // Explicit, athlete-confirmed change: overrides a lock and is itself locked.
