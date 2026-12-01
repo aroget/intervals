@@ -75,19 +75,8 @@ analysis.post("/:athleteId/run", async (c) => {
   try {
     const profile = await loadProfile(athleteId);
     const today = todayFor(profile.timezone ?? "UTC");
-    await Promise.all([
-      db
-        .from("daily_analyses")
-        .delete()
-        .eq("athlete_id", athleteId)
-        .eq("analysis_date", today),
-      db
-        .from("prescribed_workouts")
-        .delete()
-        .eq("athlete_id", athleteId)
-        .eq("workout_date", today),
-    ]);
-    await runDailyAnalysis(athleteId, today);
+    // force = explicit athlete action; it deletes only the daily_analyses row and never a prescription.
+    await runDailyAnalysis(athleteId, today, undefined, undefined, true);
     return c.json({ success: true, date: today });
   } catch (err) {
     return c.json({ error: String(err) }, 500);

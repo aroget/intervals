@@ -24,6 +24,8 @@ import { runDailyAnalysis } from "./daily.js";
 import { expireNotebook } from "./notebook/store.js";
 import { runExtractionCatchUp } from "./notebook/extractionRunner.js";
 import { syncCalendar } from "../data/intervals/calendarSync.js";
+import { reconcileCommitted } from "./prescriptions/reconcile.js";
+import { reconcileDeps } from "./prescriptions/prescriptionDeps.js";
 import { loadProfile } from "../db/loaders.js";
 import { todayFor } from "../utils/dates.js";
 
@@ -43,6 +45,12 @@ export async function runFullDailyCycle(
   } catch (err) {
     // Best effort: the notebook table may not exist yet, and expiry must never block the daily analysis.
     console.warn("[dailyCycle] notebook expiry skipped:", err instanceof Error ? err.message : err);
+  }
+  try {
+    const r = await reconcileCommitted(reconcileDeps(), athleteId);
+    if (r.pushed || r.deleted || r.failed) console.log("[dailyCycle] Intervals reconcile:", r);
+  } catch (err) {
+    console.warn("[dailyCycle] reconcile skipped:", err instanceof Error ? err.message : err); // best effort
   }
   try {
     const cal = await syncCalendar(athleteId);
