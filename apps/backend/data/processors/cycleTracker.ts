@@ -70,7 +70,8 @@ export function getCyclePosition(
  * Returns the lowercase day-of-week name for an ISO date string.
  */
 export function getDayOfWeek(isoDate: string): string {
-  return DAYS_OF_WEEK[new Date(isoDate).getDay()];
+  // Parse as UTC midnight and read the UTC weekday: independent of the runtime timezone.
+  return DAYS_OF_WEEK[new Date(isoDate.slice(0, 10) + "T00:00:00Z").getUTCDay()];
 }
 
 /**
@@ -120,4 +121,18 @@ export function enumerateBlocksBetween(
     blocks.push({ blockNumber: n, blockStart, blockEnd });
   }
   return blocks;
+}
+
+/**
+ * The 7-day cycle week (not calendar week) containing `date`, plus its 1–4 number.
+ * Weeks start on the weekday of `cycleStartDate`.
+ */
+export function cycleWeekBounds(
+  cycleStartDate: string,
+  date: string,
+): { weekStart: string; weekEnd: string; weekNumber: 1 | 2 | 3 | 4 } {
+  const { blockStart } = computeCurrentBlockBounds(cycleStartDate, date);
+  const { weekNumber } = getCyclePosition(cycleStartDate, date);
+  const weekStart = addDays(blockStart, (weekNumber - 1) * 7);
+  return { weekStart, weekEnd: addDays(weekStart, 6), weekNumber };
 }
