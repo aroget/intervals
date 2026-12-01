@@ -110,6 +110,10 @@ export function fromPrescribedWorkoutRow(r: any): PrescribedWorkout {
     completed: r.completed ?? false,
     providerEventId: r.provider_event_id ?? null,
     committedAt: r.committed_at ?? null,
+    athleteConfirmedAt: r.athlete_confirmed_at ?? null,
+    adaptedReason: r.adapted_reason ?? null,
+    source: r.source ?? null,
+    providerSyncPending: r.provider_sync_pending ?? false,
   };
 }
 

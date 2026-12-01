@@ -28,4 +28,8 @@ export interface PrescribedWorkout {
   completed: boolean;
   providerEventId?: string | null; // calendar provider event id once pushed
   committedAt?: string | null; // when the athlete pushed (committed) this workout
+  athleteConfirmedAt?: string | null;
+  adaptedReason?: string | null;
+  source?: string | null;
+  providerSyncPending?: boolean;
 }

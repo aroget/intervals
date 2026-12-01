@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sleepFromRaw, toWellnessRow, toActivityRow } from "./mapper.js";
+import { sleepFromRaw, toWellnessRow, toActivityRow, fromPrescribedWorkoutRow } from "./mapper.js";
 import type { IntervalsWellness, IntervalsActivity } from "./client.js";
 
 describe("sleepFromRaw", () => {
@@ -73,5 +73,23 @@ describe("toActivityRow", () => {
 
   it("no longer maps the non-existent athlete_comment field", () => {
     expect("athlete_comments" in toActivityRow(raw, "a1")).toBe(false);
+  });
+});
+
+describe("fromPrescribedWorkoutRow lock fields", () => {
+  const row = {
+    id: "p1", athlete_id: "a", workout_date: "2026-12-02", sport: "bike", duration_min: 60, intensity: "easy", session_type: "endurance",
+    energy_system: "base", had_deviation_flag: false, deviation_severity: null, structure: "- 60m 60%", rationale: "r", agent_output: {}, model_used: "m",
+    completed: false, provider_event_id: "123", committed_at: "2026-12-01T07:00:00Z", provider_sync_pending: true,
+    athlete_confirmed_at: "2026-12-01T08:00:00Z", adapted_reason: "readiness is low", source: "regenerate",
+  };
+  it("maps the lock, sync and provenance fields", () => {
+    expect(fromPrescribedWorkoutRow(row)).toMatchObject({
+      athleteConfirmedAt: "2026-12-01T08:00:00Z", adaptedReason: "readiness is low", source: "regenerate", providerSyncPending: true,
+    });
+  });
+  it("defaults them to null/false when absent", () => {
+    const { athlete_confirmed_at, adapted_reason, source, provider_sync_pending, ...rest } = row;
+    expect(fromPrescribedWorkoutRow(rest)).toMatchObject({ athleteConfirmedAt: null, adaptedReason: null, source: null, providerSyncPending: false });
   });
 });
