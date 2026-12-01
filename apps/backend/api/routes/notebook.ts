@@ -4,6 +4,8 @@ import { z } from "zod";
 import { applyNotebookOps, loadNotebook } from "../../agents/notebook/store.js";
 import { addDays, todayFor } from "../../utils/dates.js";
 import { loadProfile } from "../../db/loaders.js";
+import { acceptProposal, declineProposal, listProposals, syncCalendar } from "../../data/intervals/calendarSync.js";
+import { INTERRUPTION_SUBTYPES } from "../../agents/notebook/types.js";
 
 const notebook = new Hono();
 
@@ -39,6 +41,41 @@ notebook.post("/:athleteId", async (c) => {
     if (isUnknownAthlete(e)) return c.json({ error: "athlete not found" }, 404);
     throw e;
   }
+});
+
+const AcceptSchema = z.object({
+  kind: z.enum(["event", "constraint"]),
+  subtype: z.enum(INTERRUPTION_SUBTYPES).optional(),
+  unavailable: z.boolean().optional(),
+  summary: z.string().trim().min(1).max(280).optional(),
+});
+
+/** POST /notebook/:athleteId/sync-calendar — pull the Intervals calendar now (the cron also does this daily). */
+notebook.post("/:athleteId/sync-calendar", async (c) => {
+  try {
+    return c.json(await syncCalendar(c.req.param("athleteId")));
+  } catch (e) {
+    if (isUnknownAthlete(e)) return c.json({ error: "athlete not found" }, 404);
+    throw e;
+  }
+});
+
+/** GET /notebook/:athleteId/proposals — calendar notes waiting for the athlete's decision. */
+notebook.get("/:athleteId/proposals", async (c) => c.json({ proposals: await listProposals(c.req.param("athleteId")) }));
+
+/** POST /notebook/:athleteId/proposals/:eventId/accept */
+notebook.post("/:athleteId/proposals/:eventId/accept", async (c) => {
+  const parsed = AcceptSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "body must be { kind: 'event'|'constraint', subtype?, unavailable?, summary? }" }, 400);
+  const r = await acceptProposal(c.req.param("athleteId"), c.req.param("eventId"), parsed.data);
+  if (!r.ok) return c.json({ error: r.reason }, r.reason === "no_such_proposal" ? 404 : 422);
+  return c.json(r);
+});
+
+/** POST /notebook/:athleteId/proposals/:eventId/decline */
+notebook.post("/:athleteId/proposals/:eventId/decline", async (c) => {
+  const ok = await declineProposal(c.req.param("athleteId"), c.req.param("eventId"));
+  return ok ? c.json({ ok: true }) : c.json({ error: "no_such_proposal" }, 404);
 });
 
 export default notebook;

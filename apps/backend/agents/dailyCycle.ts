@@ -23,6 +23,7 @@ import { runSync } from "../data/sync/pipeline.js";
 import { runDailyAnalysis } from "./daily.js";
 import { expireNotebook } from "./notebook/store.js";
 import { runExtractionCatchUp } from "./notebook/extractionRunner.js";
+import { syncCalendar } from "../data/intervals/calendarSync.js";
 import { loadProfile } from "../db/loaders.js";
 import { todayFor } from "../utils/dates.js";
 
@@ -42,6 +43,13 @@ export async function runFullDailyCycle(
   } catch (err) {
     // Best effort: the notebook table may not exist yet, and expiry must never block the daily analysis.
     console.warn("[dailyCycle] notebook expiry skipped:", err instanceof Error ? err.message : err);
+  }
+  try {
+    const cal = await syncCalendar(athleteId);
+    if (cal.ingested || cal.updated || cal.resolved || cal.proposed) console.log(`[dailyCycle] Calendar sync:`, cal);
+  } catch (err) {
+    // Best effort: a calendar or table problem must never block the daily analysis.
+    console.warn("[dailyCycle] calendar sync skipped:", err instanceof Error ? err.message : err);
   }
   try {
     const caughtUp = await runExtractionCatchUp(athleteId);

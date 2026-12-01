@@ -165,6 +165,9 @@ export interface IntervalsCalendarEvent {
   type?: string | null;
   external_id?: string | null;
   paired_activity_id?: number | string | null;
+  /** Exclusive end of a multi-day event (the day after the last day). */
+  end_date_local?: string | null;
+  description?: string | null;
 }
 
 /** Calendar events in a date range (all categories). */
