@@ -26,4 +26,6 @@ export interface PrescribedWorkout {
   agentOutput: Record<string, unknown> | null;
   modelUsed: string | null;
   completed: boolean;
+  providerEventId?: string | null; // calendar provider event id once pushed
+  committedAt?: string | null; // when the athlete pushed (committed) this workout
 }

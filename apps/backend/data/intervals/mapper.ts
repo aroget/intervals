@@ -108,6 +108,8 @@ export function fromPrescribedWorkoutRow(r: any): PrescribedWorkout {
     agentOutput: r.agent_output ?? null,
     modelUsed: r.model_used ?? null,
     completed: r.completed ?? false,
+    providerEventId: r.provider_event_id ?? null,
+    committedAt: r.committed_at ?? null,
   };
 }
 

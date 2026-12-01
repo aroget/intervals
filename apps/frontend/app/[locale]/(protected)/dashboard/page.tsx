@@ -49,6 +49,7 @@ interface Analysis {
 }
 
 interface Workout {
+  workout_date: string;
   sport: string;
   duration_min: number;
   intensity: string;
@@ -222,7 +223,7 @@ function PushButton({ workout }: { workout: Workout }) {
       const res = await fetch(`${API_URL}/workout/${ATHLETE_ID}/push`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workout: workout.agent_output }),
+        body: JSON.stringify({ date: workout.workout_date }),
       });
       if (!res.ok) throw new Error(await res.text());
       setState("done");

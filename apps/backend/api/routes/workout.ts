@@ -5,12 +5,16 @@ import {
   loadWellness,
   loadActivities,
   loadDailyAnalysis,
+  loadPrescribedWorkouts,
 } from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
 import { getRecentKeySessions } from "../../data/processors/executionHistory.js";
 import { runRecoveryAgent } from "../../agents/recovery/agent.js";
 import { runCoachAgent } from "../../agents/coach/agent.js";
-import { createWorkoutEvent } from "../../data/intervals/client.js";
+import { intervalsCommitDeps } from "../../data/intervals/commitDeps.js";
+import { commitPrescription } from "../../data/intervals/commit.js";
+import { db } from "../../db/client.js";
+import { getTodayDate } from "../../utils/dates.js";
 import type { CoachOutput } from "../../agents/coach/schema.js";
 
 const workout = new Hono();
@@ -89,31 +93,67 @@ workout.post("/:athleteId/generate", async (c) => {
 
 /**
  * POST /workout/:athleteId/push
- * Body: { workout: CoachOutput, date?: string }
- * Pushes the generated workout to Intervals.icu calendar.
+ * Body: { date?: string, workout?: CoachOutput }
+ * - { date }            → push the STORED prescription for that date (dashboard).
+ * - { workout, date? }  → ad hoc workout (workout/new): stored as that day's prescription, then pushed.
+ * Idempotent: re-pushing updates the same Intervals.icu event (external_id de-dup).
+ * Records provider_event_id + committed_at on the prescription (the athlete's commit).
  */
 workout.post("/:athleteId/push", async (c) => {
-  const body = await c.req.json<{
-    workout: CoachOutput;
-    date?: string;
-  }>();
+  const athleteId = c.req.param("athleteId");
+  const body = await c.req.json<{ workout?: CoachOutput; date?: string }>();
+  const date = body.date ?? getTodayDate();
 
-  const { workout: w, date } = body;
-  if (!w) {
-    return c.json({ error: "workout is required" }, 400);
+  const [existing] = await loadPrescribedWorkouts(athleteId, { from: date, to: date });
+
+  if (body.workout) {
+    if (existing?.committedAt) {
+      return c.json({ error: `A workout for ${date} is already pushed to Intervals.icu` }, 409);
+    }
+    const w = body.workout;
+    const { error } = await db.from("prescribed_workouts").upsert(
+      {
+        athlete_id: athleteId,
+        workout_date: date,
+        sport: w.sport,
+        duration_min: w.durationMin,
+        intensity: w.intensity,
+        session_type: w.sessionType ?? null,
+        energy_system: w.energySystem ?? null,
+        structure: w.workoutStructure,
+        rationale: w.rationale,
+        agent_output: w,
+      },
+      { onConflict: "athlete_id,workout_date" },
+    );
+    if (error) return c.json({ error: error.message }, 500);
+  } else if (!existing) {
+    return c.json({ error: `No prescribed workout found for ${date}` }, 404);
   }
 
-  const name = `${w.sport.charAt(0).toUpperCase() + w.sport.slice(1)} — ${w.intensity} ${w.durationMin}min`;
+  const [row] = await loadPrescribedWorkouts(athleteId, { from: date, to: date });
+  if (!row?.sport || row.durationMin == null || !row.intensity) {
+    return c.json({ error: "Prescription is incomplete (sport, duration and intensity are required)" }, 422);
+  }
 
-  const event = await createWorkoutEvent({
-    name,
-    sport: w.sport,
-    durationMin: w.durationMin,
-    description: w.workoutStructure,
-    date: date ?? new Date().toISOString().slice(0, 10),
-  });
-
-  return c.json({ event });
+  const result = await commitPrescription(
+    intervalsCommitDeps(),
+    {
+      athleteId,
+      workoutDate: date,
+      sport: row.sport,
+      intensity: row.intensity,
+      durationMin: row.durationMin,
+      structure:
+        typeof row.structure === "string"
+          ? row.structure
+          : ((row.agentOutput as { workoutStructure?: string } | null)?.workoutStructure ?? ""),
+      providerEventId: row.providerEventId ?? null,
+      committedAt: row.committedAt ?? null,
+    },
+    new Date(),
+  );
+  return c.json({ event: { id: result.eventId }, created: result.created });
 });
 
 export default workout;
