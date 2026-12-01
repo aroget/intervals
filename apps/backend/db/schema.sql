@@ -282,5 +282,5 @@ ALTER TABLE athlete_profiles
 -- ────────────────────────────────────────────────────────────────
 -- athlete_notebook: full table
 -- athlete_settings: full table (level, overrides, calibration)
--- chat_messages: seq, kind, meta
+-- chat_messages: seq (own sequence chat_messages_seq, OWNED BY the column), kind, meta
 -- chat_threads: extracted_seq

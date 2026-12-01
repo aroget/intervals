@@ -1,6 +1,10 @@
 -- Phase 1: athlete notebook, per-athlete settings, chat sequencing columns.
 -- Run ONCE in the Supabase SQL editor. Safe to re-run (IF NOT EXISTS everywhere).
 -- Take a pg_dump of chat_messages first (the seq backfill rewrites a column).
+-- The whole script runs in ONE transaction: the seq safety (default set before backfill, setval after it, NOT NULL last)
+-- depends on it, so a failure rolls everything back rather than leaving a half-migrated chat_messages.
+
+BEGIN;
 
 CREATE TABLE IF NOT EXISTS athlete_notebook (
   id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -45,6 +49,8 @@ ALTER TABLE chat_messages
   ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}';
 -- Default set right away so live inserts during the backfill never get a NULL seq (SET NOT NULL below would fail).
 ALTER TABLE chat_messages ALTER COLUMN seq SET DEFAULT nextval('chat_messages_seq');
+-- The sequence is dropped with the column/table (also re-runnable).
+ALTER SEQUENCE chat_messages_seq OWNED BY chat_messages.seq;
 
 -- Deterministic backfill: order existing rows by (created_at, role, id), continuing after any existing seq.
 WITH base AS (SELECT COALESCE(MAX(seq), 0) AS n FROM chat_messages),
@@ -61,9 +67,11 @@ SET seq = (SELECT n FROM base) + o.rn
 FROM ordered o
 WHERE m.id = o.id;
 
-SELECT setval('chat_messages_seq', GREATEST(COALESCE((SELECT MAX(seq) FROM chat_messages), 0) + 1, (SELECT last_value FROM chat_messages_seq)), false);
+SELECT setval('chat_messages_seq', GREATEST(COALESCE((SELECT MAX(seq) FROM chat_messages), 0) + 1, (SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM chat_messages_seq)), false);
 ALTER TABLE chat_messages ALTER COLUMN seq SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS chat_messages_seq_idx ON chat_messages (seq);
 
 ALTER TABLE chat_threads
   ADD COLUMN IF NOT EXISTS extracted_seq BIGINT NOT NULL DEFAULT 0;
+
+COMMIT;
