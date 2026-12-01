@@ -110,7 +110,7 @@ workout.post("/:athleteId/push", async (c) => {
     sport: w.sport,
     durationMin: w.durationMin,
     description: w.workoutStructure,
-    date,
+    date: date ?? new Date().toISOString().slice(0, 10),
   });
 
   return c.json({ event });

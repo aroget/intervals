@@ -24,6 +24,16 @@ function authHeader(apiKey: string): string {
   return "Basic " + Buffer.from(`API_KEY:${apiKey}`).toString("base64");
 }
 
+export class IntervalsApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: string,
+  ) {
+    super(`Intervals.icu API error ${status}: ${body}`);
+    this.name = "IntervalsApiError";
+  }
+}
+
 async function request<T>(path: string): Promise<T> {
   const { apiKey } = getCredentials();
   const response = await fetch(`${BASE_URL}${path}`, {
@@ -34,9 +44,7 @@ async function request<T>(path: string): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Intervals.icu API error ${response.status}: ${await response.text()}`,
-    );
+    throw new IntervalsApiError(response.status, await response.text());
   }
 
   return response.json() as Promise<T>;
@@ -54,12 +62,31 @@ async function postRequest<T>(path: string, body: unknown): Promise<T> {
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Intervals.icu API error ${response.status}: ${await response.text()}`,
-    );
+    throw new IntervalsApiError(response.status, await response.text());
   }
 
   return response.json() as Promise<T>;
+}
+
+async function sendRequest<T>(
+  method: "PUT" | "DELETE",
+  path: string,
+  body?: unknown,
+): Promise<T | null> {
+  const { apiKey } = getCredentials();
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: {
+      Authorization: authHeader(apiKey),
+      "Content-Type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new IntervalsApiError(response.status, await response.text());
+  }
+  const text = await response.text();
+  return text ? (JSON.parse(text) as T) : null;
 }
 
 const SPORT_TYPE_MAP: Record<string, string> = {
@@ -77,37 +104,80 @@ export interface IntervalsEvent {
   description?: string;
 }
 
-/**
- * Create a planned workout event on the Intervals.icu calendar.
- * Defaults to the next morning at 07:00 if no date is specified.
- */
-export async function createWorkoutEvent(params: {
+export interface WorkoutEventParams {
   name: string;
   sport: string;
   durationMin: number;
   description: string;
-  date?: string; // YYYY-MM-DD
-}): Promise<IntervalsEvent> {
-  const { athleteId } = getCredentials();
-  const date = params.date ?? new Date().toISOString().slice(0, 10);
+  date: string; // YYYY-MM-DD
+  /** Stable id used to de-duplicate pushes (e.g. `coach:{athlete}:{date}`). */
+  externalId?: string;
+}
 
-  const type = SPORT_TYPE_MAP[params.sport] ?? "Workout";
-  const startLocal = `${date}T07:00:00`;
+export function buildWorkoutEventPayload(p: WorkoutEventParams): Record<string, unknown> {
+  const type = SPORT_TYPE_MAP[p.sport] ?? "Workout";
+  const startLocal = `${p.date}T07:00:00`;
   const endLocal = new Date(
-    new Date(`${date}T07:00:00`).getTime() + params.durationMin * 60 * 1000,
+    new Date(`${p.date}T07:00:00`).getTime() + p.durationMin * 60 * 1000,
   )
     .toISOString()
     .replace("Z", "");
-
-  return postRequest<IntervalsEvent>(`/athlete/${athleteId}/events`, {
+  return {
     category: "WORKOUT",
     start_date_local: startLocal,
     end_date_local: endLocal,
     type,
-    name: params.name,
-    description: params.description,
-    moving_time: params.durationMin * 60,
-  });
+    name: p.name,
+    description: p.description,
+    moving_time: p.durationMin * 60,
+    ...(p.externalId ? { external_id: p.externalId } : {}),
+  };
+}
+
+/** Create a planned workout event on the Intervals.icu calendar. */
+export async function createWorkoutEvent(p: WorkoutEventParams): Promise<IntervalsEvent> {
+  const { athleteId } = getCredentials();
+  return postRequest<IntervalsEvent>(`/athlete/${athleteId}/events`, buildWorkoutEventPayload(p));
+}
+
+/** Update an existing calendar event in place. */
+export async function updateWorkoutEvent(eventId: string, p: WorkoutEventParams): Promise<IntervalsEvent> {
+  const { athleteId } = getCredentials();
+  return (await sendRequest<IntervalsEvent>(
+    "PUT",
+    `/athlete/${athleteId}/events/${eventId}`,
+    buildWorkoutEventPayload(p),
+  )) as IntervalsEvent;
+}
+
+export async function deleteWorkoutEvent(eventId: string): Promise<void> {
+  const { athleteId } = getCredentials();
+  await sendRequest<unknown>("DELETE", `/athlete/${athleteId}/events/${eventId}`);
+}
+
+export interface IntervalsCalendarEvent {
+  id: number | string;
+  category: string;
+  start_date_local: string;
+  name: string;
+  external_id?: string | null;
+  paired_activity_id?: number | string | null;
+}
+
+/** Calendar events in a date range (all categories). */
+export async function fetchEvents(oldest: string, newest: string): Promise<IntervalsCalendarEvent[]> {
+  const { athleteId } = getCredentials();
+  return request<IntervalsCalendarEvent[]>(
+    `/athlete/${athleteId}/events?oldest=${oldest}&newest=${newest}`,
+  );
+}
+
+/** Find a calendar event on `date` by our own external_id (de-duplication). */
+export async function findEventByExternalId(date: string, externalId: string): Promise<IntervalsEvent | null> {
+  const events = await fetchEvents(date, date);
+  const hit = events.find((e) => e.external_id === externalId);
+  // id is passed through as returned by the API (number or string).
+  return hit ? ({ id: hit.id, start_date_local: hit.start_date_local, name: hit.name, type: "" } as unknown as IntervalsEvent) : null;
 }
 
 export interface IntervalsWellness {
