@@ -7,8 +7,8 @@ import { loadProfile } from "../../db/loaders.js";
 
 const notebook = new Hono();
 
-/** loadProfile throws "No athlete profile found ..." for an unknown athlete; map that to 404, let the rest reach app.onError. */
-const isUnknownAthlete = (e: unknown) => e instanceof Error && e.message.startsWith("No athlete profile found");
+/** loadProfile throws "No athlete profile found ... (code: PGRST116)" when .single() finds no row (other errors carry other codes); map that to 404, let the rest reach app.onError. */
+const isUnknownAthlete = (e: unknown) => e instanceof Error && e.message.startsWith("No athlete profile found") && e.message.includes("PGRST116");
 
 const BodySchema = z.object({ ops: z.array(z.unknown()).min(1).max(20) });
 
@@ -16,9 +16,9 @@ const BodySchema = z.object({ ops: z.array(z.unknown()).min(1).max(20) });
 notebook.get("/:athleteId", async (c) => {
   const athleteId = c.req.param("athleteId");
   try {
+    const profile = await loadProfile(athleteId); // 404s unknown athletes consistently
     let includeInactiveSince: string | undefined;
     if (c.req.query("all") === "1") {
-      const profile = await loadProfile(athleteId);
       includeInactiveSince = addDays(todayFor(profile.timezone ?? "UTC", new Date()), -30);
     }
     return c.json({ items: await loadNotebook(athleteId, { includeInactiveSince }) });

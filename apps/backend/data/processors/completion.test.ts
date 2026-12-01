@@ -16,8 +16,8 @@ describe("classifyCompletion", () => {
     expect(classifyCompletion(rx(), [{ name: "Anything", pairedEventId: "E1" }], opts).state).toBe("done_paired");
   });
   it("done_unpaired when the activity carries the pushed workout name but Intervals did not pair it", () => {
-    const r = classifyCompletion(rx(), [{ name: "Wolfratshausen - Run — easy 50min", pairedEventId: null, durationSecs: 2700 }], opts);
-    expect(r).toMatchObject({ state: "done_unpaired", activityName: "Wolfratshausen - Run — easy 50min" });
+    const r = classifyCompletion(rx(), [{ name: "Springfield - Run — easy 50min", pairedEventId: null, durationSecs: 2700 }], opts);
+    expect(r).toMatchObject({ state: "done_unpaired", activityName: "Springfield - Run — easy 50min" });
     expect(r.durationRatio).toBeCloseTo(0.9);
   });
   it("matches names ignoring case, dash style and whitespace", () => {

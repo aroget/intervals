@@ -23,6 +23,7 @@ const { data: rx, error: rxErr } = await db
   .select("workout_date, sport, intensity, duration_min, provider_event_id, committed_at")
   .eq("athlete_id", athleteId)
   .gte("workout_date", from)
+  .lte("workout_date", today)
   .neq("intensity", "rest");
 if (rxErr) throw new Error(rxErr.message);
 
@@ -36,7 +37,9 @@ if (actErr) throw new Error(actErr.message);
 let excused = new Set<string>();
 try {
   excused = excusedDates(await loadNotebook(athleteId, { includeInactiveSince: from }), from, today);
-} catch {
+} catch (e) {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (!/athlete_notebook|does not exist|PGRST205/.test(msg)) throw e;
   console.log("(notebook not available yet — no excused days applied)");
 }
 

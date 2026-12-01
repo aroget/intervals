@@ -1,5 +1,6 @@
 // apps/backend/data/processors/completion.ts
 // Pure: was a prescribed workout done? Trust Intervals pairing; fall back to the pushed workout's name.
+// prescribed_workouts is unique per (athlete_id, workout_date), so one activity cannot be claimed by two prescriptions.
 import { eventNameFor } from "../intervals/commit.js";
 
 export interface CompletionPrescription {

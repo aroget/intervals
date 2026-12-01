@@ -44,23 +44,33 @@ export async function applyNotebookOps(
       if (error) throw new Error(`notebook insert: ${error.message}`);
       applied.push({ index, type: "insert", id: data.id as string });
     } else if (change.type === "update") {
-      const { error } = await db
+      const { data, error } = await db
         .from("athlete_notebook")
         .update({ ...toNotebookPatchRow(change.patch), updated_at: new Date().toISOString() })
         .eq("id", change.id)
         .eq("athlete_id", athleteId)
-        .eq("status", "active");
+        .eq("status", "active")
+        .select("id");
       if (error) throw new Error(`notebook update: ${error.message}`);
+      if (!data?.length) {
+        rejected.push({ index, reason: "not_active" });
+        continue;
+      }
       applied.push({ index, type: "update", id: change.id });
     } else {
       const now = new Date().toISOString();
-      const { error } = await db
+      const { data, error } = await db
         .from("athlete_notebook")
         .update({ status: "resolved", resolved_at: now, updated_at: now, ...(change.evidence ? { evidence: change.evidence } : {}) })
         .eq("id", change.id)
         .eq("athlete_id", athleteId)
-        .eq("status", "active");
+        .eq("status", "active")
+        .select("id");
       if (error) throw new Error(`notebook resolve: ${error.message}`);
+      if (!data?.length) {
+        rejected.push({ index, reason: "not_active" });
+        continue;
+      }
       applied.push({ index, type: "resolve", id: change.id });
     }
   }
@@ -72,7 +82,13 @@ export async function expireNotebook(athleteId: string, today: string): Promise<
   const ids = expiredItemIds(items, today);
   if (!ids.length) return 0;
   const now = new Date().toISOString();
-  const { error } = await db.from("athlete_notebook").update({ status: "expired", updated_at: now }).in("id", ids).eq("athlete_id", athleteId).eq("status", "active");
+  const { data, error } = await db
+    .from("athlete_notebook")
+    .update({ status: "expired", updated_at: now })
+    .in("id", ids)
+    .eq("athlete_id", athleteId)
+    .eq("status", "active")
+    .select("id");
   if (error) throw new Error(`notebook expire: ${error.message}`);
-  return ids.length;
+  return data?.length ?? 0;
 }
