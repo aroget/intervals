@@ -34,7 +34,7 @@ notebook.post("/:athleteId", async (c) => {
   if (!parsed.success) return c.json({ error: "body must be { ops: [...] } with 1–20 ops" }, 400);
   try {
     const result = await applyNotebookOps(c.req.param("athleteId"), parsed.data.ops, { actor: "athlete_ui" });
-    return c.json(result);
+    return c.json(result, result.failed.length ? 207 : 200);
   } catch (e) {
     if (isUnknownAthlete(e)) return c.json({ error: "athlete not found" }, 404);
     throw e;
