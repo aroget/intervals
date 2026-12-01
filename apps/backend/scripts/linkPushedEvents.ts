@@ -29,6 +29,15 @@ console.log(`${events.length} calendar events fetched (${oldest}→${newest})`);
 console.log(`matched ${matches.length} (name ${matches.length - fallbackMatches.length}, fallback ${fallbackMatches.length}) | prescriptions without an event ${unmatchedDates.length} | workout events without a prescription ${unmatchedEvents.length}`);
 for (const e of unmatchedEvents.slice(0, 20)) console.log(`  unlinked event ${e.id} ${e.start_date_local.slice(0, 10)} "${e.name}"`);
 
+// Fallback (non-name) matches are the risky ones: list each so they can be eyeballed before --apply.
+for (const f of fallbackMatches) {
+  const ev = events.find((e) => String(e.id) === String(f.eventId));
+  const rx = unlinked.find((r) => r.workoutDate === f.date);
+  console.log(
+    `  fallback ${f.date} event ${f.eventId} "${ev?.name ?? "?"}" -> ${rx?.sport}/${rx?.intensity}/${rx?.durationMin}min`,
+  );
+}
+
 if (apply) {
   for (const m of matches) {
     const { error } = await db
