@@ -342,15 +342,15 @@ async function summarizeThreadIfNeeded(
 
   const { data: recent } = await db
     .from("chat_messages")
-    .select("role, content")
+    .select("role, content, created_at")
     .eq("thread_id", threadId)
     .order("created_at", { ascending: false })
     .limit(MAX_SUMMARY_MESSAGES);
   const messages = (recent ?? []).slice().reverse();
   if (!messages.length) return;
 
-  const transcript = (messages as { role: string; content: string }[])
-    .map((m) => `${m.role === "user" ? "Athlete" : "Coach"}: ${m.content}`)
+  const transcript = (messages as { role: string; content: string; created_at: string }[])
+    .map((m) => `[${m.created_at.slice(0, 10)}] ${m.role === "user" ? "Athlete" : "Coach"}: ${m.content}`)
     .join("\n");
 
   const summary = await chat(
@@ -358,7 +358,7 @@ async function summarizeThreadIfNeeded(
       {
         role: "system",
         content:
-          "You summarize coaching conversations. Extract key facts: what the athlete reported, what the coach advised, any decisions made, notable trends discussed. Be concise (3-6 sentences). Output plain text only.",
+          "You summarize coaching conversations. Extract key facts: what the athlete reported, what the coach advised, any decisions made, notable trends discussed. Be concise (3-6 sentences). Output plain text only. Keep the conversation only: do not restate injuries, constraints or plans — those live in the athlete notebook.",
       },
       { role: "user", content: `Summarize this coaching conversation:\n\n${transcript}` },
     ],
@@ -442,7 +442,7 @@ export async function runChatAgentStreaming(
     goalContext,
     unreflectedSessionContext,
   ] = await Promise.all([
-    getThreadContext(threadId),
+    getThreadContext(threadId, { notebookBlock }),
     buildCrossSessionContext(athleteId, userMessage),
     buildScheduleContext(athleteId),
     buildGoalContext(athleteId),

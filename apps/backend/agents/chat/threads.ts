@@ -11,6 +11,7 @@
  * chat_messages (read-only, for hydration).
  */
 import { db } from "../../db/client.js";
+import { runExtractionForThread } from "../notebook/extractionRunner.js";
 
 export interface ThreadMessage {
   role: "user" | "assistant" | "system";
@@ -66,6 +67,13 @@ export async function getOrCreateActiveThread(
  * deleted, just no longer the one new messages attach to.
  */
 export async function startNewThread(athleteId: string): Promise<string> {
+  const { data: prev } = await db.from("athlete_profiles").select("active_chat_thread_id").eq("athlete_id", athleteId).maybeSingle();
+  const prevThreadId = prev?.active_chat_thread_id as string | null | undefined;
+  if (prevThreadId) {
+    void runExtractionForThread(prevThreadId, athleteId).catch((e) =>
+      console.warn("[threads] extraction on clear skipped:", e instanceof Error ? e.message : String(e)),
+    );
+  }
   const { data: thread, error: insertError } = await db
     .from("chat_threads")
     .insert({ athlete_id: athleteId })

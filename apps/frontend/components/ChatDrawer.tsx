@@ -322,6 +322,10 @@ export function ChatDrawer() {
                 };
                 return updated;
               });
+            } else if (event.type === "done") {
+              // The reply is complete; the server may still be extracting notebook facts after this event.
+              setLoading(false);
+              setStatusTexts([]);
             } else if (event.type === "error") {
               throw new Error(event.message ?? "Agent error");
             }

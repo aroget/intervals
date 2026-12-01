@@ -4,6 +4,7 @@ import { z } from "zod";
 import { runChatAgentStreaming } from "../../agents/chat/agent.js";
 import { getOrCreateActiveThread, startNewThread } from "../../agents/chat/threads.js";
 import { db } from "../../db/client.js";
+import { runExtractionForThread } from "../../agents/notebook/extractionRunner.js";
 
 const chat = new Hono();
 
@@ -117,6 +118,10 @@ chat.post("/threads/:threadId/messages", async (c) => {
         },
       );
       await stream.writeSSE({ data: JSON.stringify({ type: "done" }) });
+      // The reply is complete (the client clears `loading` on "done"); capture facts afterwards.
+      await runExtractionForThread(threadId, thread.athlete_id as string).catch((e) =>
+        console.warn("[chat] extraction skipped:", e instanceof Error ? e.message : String(e)),
+      );
     } catch (err) {
       await stream.writeSSE({
         data: JSON.stringify({ type: "error", message: String(err) }),

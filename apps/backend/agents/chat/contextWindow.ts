@@ -48,7 +48,7 @@ export interface ThreadContext {
   totalMessageCount: number;
 }
 
-export async function getThreadContext(threadId: string): Promise<ThreadContext> {
+export async function getThreadContext(threadId: string, opts: { notebookBlock?: string } = {}): Promise<ThreadContext> {
   const { data: thread, error: threadError } = await db
     .from("chat_threads")
     .select("rolling_summary, summarized_message_count")
@@ -74,7 +74,7 @@ export async function getThreadContext(threadId: string): Promise<ThreadContext>
     const foldCount = unsummarized - MIN_WINDOW;
     const { data: toFold, error: foldError } = await db
       .from("chat_messages")
-      .select("role, content")
+      .select("role, content, created_at")
       .eq("thread_id", threadId)
       .order("created_at", { ascending: true })
       .range(summarizedCount, summarizedCount + foldCount - 1);
@@ -83,7 +83,8 @@ export async function getThreadContext(threadId: string): Promise<ThreadContext>
     if (toFold?.length) {
       rollingSummary = await extendRollingSummary(
         rollingSummary,
-        toFold as ThreadMessage[],
+        toFold as (ThreadMessage & { created_at: string })[],
+        opts.notebookBlock,
       );
       summarizedCount += toFold.length;
       const { error: updateError } = await db
@@ -118,15 +119,18 @@ export async function getThreadContext(threadId: string): Promise<ThreadContext>
 
 async function extendRollingSummary(
   existingSummary: string | null,
-  newMessages: ThreadMessage[],
+  newMessages: (ThreadMessage & { created_at: string })[],
+  notebookBlock?: string,
 ): Promise<string> {
   const transcript = newMessages
-    .map((m) => `${m.role === "user" ? "Athlete" : "Coach"}: ${m.content}`)
+    .map((m) => `[${m.created_at.slice(0, 10)}] ${m.role === "user" ? "Athlete" : "Coach"}: ${m.content}`)
     .join("\n");
-
+  const notebookNote = notebookBlock
+    ? `\n\nFacts already stored in the athlete notebook (do NOT restate them in the summary — keep decisions, advice given and open questions only):\n${notebookBlock}`
+    : "";
   const prompt = existingSummary
-    ? `Existing summary of this conversation so far:\n${existingSummary}\n\nNew messages to fold in:\n${transcript}\n\nUpdate the summary to incorporate the new messages. Keep it concise (4-8 sentences), preserve concrete facts/decisions/numbers, drop small talk.`
-    : `Summarize this conversation concisely (4-8 sentences), preserving concrete facts/decisions/numbers, dropping small talk:\n\n${transcript}`;
+    ? `Existing summary of this conversation so far:\n${existingSummary}\n\nNew messages to fold in:\n${transcript}${notebookNote}\n\nUpdate the summary to incorporate the new messages. Keep it concise (4-8 sentences), preserve concrete decisions/numbers, drop small talk.`
+    : `Summarize this conversation concisely (4-8 sentences), preserving concrete decisions/numbers, dropping small talk:\n\n${transcript}${notebookNote}`;
 
   return chat(
     [
