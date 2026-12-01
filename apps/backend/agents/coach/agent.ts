@@ -1,4 +1,7 @@
-import { structured } from "../llm/adapter.js";
+import { structured, StructuredValidationError } from "../llm/adapter.js";
+import { validatePrescription } from "../prescriptions/validate.js";
+import { safeFallbackPrescription } from "../prescriptions/fallback.js";
+import type { DayConstraints } from "../prescriptions/constraints.js";
 import { buildCoachSystemPrompt, buildCoachUserPrompt } from "./prompt.js";
 import { CoachOutputSchema, type CoachOutput } from "./schema.js";
 import type { AthleteProfile, ComputedMetrics, Activity } from "../../types.js";
@@ -45,6 +48,7 @@ export async function runCoachAgent(params: {
   recoveryPatterns?: RecoveryPattern[] | null;
   recentKeySessions?: SessionExecutionSummary[] | null;
   conversationContext?: string | null;
+  constraints?: DayConstraints;
 }): Promise<CoachOutput> {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
 
@@ -57,7 +61,9 @@ export async function runCoachAgent(params: {
       }
     : params.metrics;
 
-  return structured(
+  const check = params.constraints ? (o: CoachOutput) => validatePrescription(o, params.constraints!) : undefined;
+  try {
+    return await structured(
     [
       { role: "system", content: buildCoachSystemPrompt(params.profile) },
       {
@@ -80,5 +86,13 @@ export async function runCoachAgent(params: {
     ],
     CoachOutputSchema,
     { temperature: 1, label: "coach" },
-  );
+    check,
+    );
+  } catch (err) {
+    if (err instanceof StructuredValidationError && params.constraints) {
+      console.warn(`[coach] no compliant prescription after retries (${err.violation}) — using the safe fallback`);
+      return safeFallbackPrescription(params.constraints, params.profile.disciplines?.[0] ?? null);
+    }
+    throw err;
+  }
 }
