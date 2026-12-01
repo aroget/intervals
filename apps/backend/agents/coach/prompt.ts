@@ -3,6 +3,7 @@ import type { RecoveryOutput } from "../recovery/schema.js";
 import type { ComplianceReport } from "../../data/processors/workoutCompliance.js";
 import type { MilestoneProgress } from "../../data/processors/goalHealth.js";
 import type { RecoveryPattern } from "../../data/processors/recoveryPatterns.js";
+import { addDays } from "../../utils/dates.js";
 import type { SessionExecutionSummary } from "../../data/processors/executionHistory.js";
 
 interface PlannedWorkout {
@@ -111,11 +112,9 @@ export function buildCoachUserPrompt(params: {
   const hardSessionsThisWeek = upcomingWorkouts
     ? upcomingWorkouts.filter((w: any) => w.intensity === "hard").length
     : 0;
-  const yesterdayWorkout =
-    upcomingWorkouts && upcomingWorkouts.length > 0
-      ? upcomingWorkouts[upcomingWorkouts.length - 1]
-      : null;
-  const yesterdayWasHard = yesterdayWorkout?.intensity === "hard";
+  const yesterdayDate = addDays(today, -1);
+  const yesterdayWasHard =
+    upcomingWorkouts?.some((w) => w.date === yesterdayDate && w.intensity === "hard") ?? false;
 
   const weekPlanSection =
     upcomingWorkouts && upcomingWorkouts.length > 0

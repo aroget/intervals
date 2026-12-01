@@ -43,6 +43,7 @@ import {
   type TrainingQualityResult,
 } from "../data/processors/trainingQuality.js";
 import { runRecoveryAgent } from "./recovery/agent.js";
+import { loadWeekSoFar } from "./weekContext.js";
 import { runCoachAgent } from "./coach/agent.js";
 import { embed } from "./llm/adapter.js";
 import {
@@ -423,7 +424,9 @@ export async function runDailyAnalysis(
     recovery,
     recentActivities,
     today,
-    upcomingWorkouts,
+    upcomingWorkouts:
+      upcomingWorkouts ??
+      (await loadWeekSoFar(athleteId, profile.cycleStartDate!, today)),
     compliance,
     existingPlan,
     milestoneProgress,
