@@ -42,8 +42,6 @@ import {
 import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 import type { AgentTool, Message, UserContent } from "../llm/types.js";
 
-/** How many messages in a thread before we summarize and store it. */
-
 export interface ChatAttachment {
   type: "image" | "csv";
   name: string;
@@ -400,8 +398,8 @@ async function summarizeThreadIfNeeded(
  *         (saveMemory tool + thread-summary-on-length auto-save).
  *
  * NOTE: unlike coach/agent.ts and recovery/agent.ts, this is the only agent
- * that reads agent_memories directly — daily.ts's Coach Agent run never
- * sees anything stored here.
+ * that reads agent_memories directly. The Coach Agent reads recent
+ * chat/notes via loadConversationContext (interim).
  */
 export async function runChatAgent(params: {
   athleteId: string;
