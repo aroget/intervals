@@ -163,13 +163,16 @@ describe("buildComputedMetrics — weekTypeOverride", () => {
   const common = { logs, activities: [] as Activity[], cycleStartDate: "2026-05-04", weeklyMaxHours: {}, today };
 
   it("uses the cycle's week type by default", () => {
-    expect(buildComputedMetrics(common).cycleWeekType).toBeDefined();
+    const base = buildComputedMetrics(common);
+    expect(base.cycleWeekType).toBe("recovery");
+    expect(base.cycleWeekNumber).toBe(4);
   });
 
-  it("uses the override when given and leaves the week number alone", () => {
+  it("uses the override when given and leaves everything else alone", () => {
     const base = buildComputedMetrics(common);
-    const m = buildComputedMetrics({ ...common, weekTypeOverride: "recovery" });
-    expect(m.cycleWeekType).toBe("recovery");
-    expect(m.cycleWeekNumber).toBe(base.cycleWeekNumber);
+    const m = buildComputedMetrics({ ...common, weekTypeOverride: "build" });
+    expect(m.cycleWeekType).toBe("build");
+    expect(m.cycleWeekNumber).toBe(4);
+    expect({ ...m, cycleWeekType: base.cycleWeekType }).toEqual(base);
   });
 });
