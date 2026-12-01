@@ -1,10 +1,15 @@
-import { db } from "../../db/client.js";
+import { savePrescription } from "../prescriptions/save.js";
+import { prescriptionDeps, reconcileDeps } from "../prescriptions/prescriptionDeps.js";
+import { reconcileCommitted } from "../prescriptions/reconcile.js";
+import { constraintsFromReadiness } from "../prescriptions/constraints.js";
+import type { RecoveryOutput } from "../recovery/schema.js";
 import { loadConversationContext } from "../chat/conversationContext.js";
 import {
   loadProfile,
   loadWellness,
   loadActivities,
   loadPrescribedWorkouts,
+  loadDailyAnalysis,
 } from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
 import { getRecentKeySessions } from "../../data/processors/executionHistory.js";
@@ -75,10 +80,11 @@ export async function applyRegenerateWorkout({
       today: date,
     });
 
-    const workout = await runCoachAgent({
-      profile,
-      metrics,
-      recovery: {
+    // Use the real recovery analysis for that date when it exists; otherwise a synthetic one from the readiness score.
+    const analysis = await loadDailyAnalysis(athleteId, date);
+    const recovery: RecoveryOutput = analysis?.agentOutput
+      ? (analysis.agentOutput as RecoveryOutput)
+      : {
         readiness:
           metrics.readinessScore >= 70
             ? "high"
@@ -91,43 +97,44 @@ export async function applyRegenerateWorkout({
         recommendation: notes,
         flags: [],
         confidence: 0.8,
-      },
+      };
+    const constraints = constraintsFromReadiness(recovery.readiness);
+
+    const workout = await runCoachAgent({
+      profile,
+      metrics,
+      recovery,
       recentActivities: activities.slice(-14),
       today: date,
       userRequest: { notes },
       upcomingWorkouts,
       recentKeySessions,
       conversationContext: await loadConversationContext(athleteId),
+      constraints,
     });
 
-    // Delete existing prescription for this date, then insert the new one
-    const { error: deleteError } = await db
-      .from("prescribed_workouts")
-      .delete()
-      .eq("athlete_id", athleteId)
-      .eq("workout_date", date);
-    if (deleteError) {
-      throw new Error(
-        `Failed to clear existing prescription for ${date}: ${deleteError.message}`,
-      );
-    }
+    // Explicit, athlete-confirmed change: overrides a lock and is itself locked.
+    const saved = await savePrescription(
+      prescriptionDeps(),
+      athleteId,
+      date,
+      {
+        sport: workout.sport,
+        durationMin: workout.durationMin,
+        intensity: workout.intensity,
+        sessionType: workout.sessionType ?? null,
+        energySystem: workout.energySystem ?? null,
+        structure: workout.workoutStructure,
+        rationale: workout.rationale,
+        agentOutput: workout,
+      },
+      { intent: "athlete", source: "regenerate", confirmed: true },
+    );
 
-    const { error: insertError } = await db.from("prescribed_workouts").insert({
-      athlete_id: athleteId,
-      workout_date: date,
-      sport: workout.sport,
-      duration_min: workout.durationMin,
-      intensity: workout.intensity,
-      session_type: workout.sessionType ?? null,
-      energy_system: workout.energySystem ?? null,
-      structure: workout.workoutStructure,
-      rationale: workout.rationale,
-      agent_output: workout,
-    });
-    if (insertError) {
-      throw new Error(
-        `Failed to save the regenerated workout for ${date}: ${insertError.message}`,
-      );
+    let calendarNote = "";
+    if (saved.syncPending) {
+      const r = await reconcileCommitted(reconcileDeps(), athleteId, { date }).catch(() => null);
+      if (!r || r.failed) calendarNote = "\n(The Intervals calendar will update at the next sync.)";
     }
 
   return (
@@ -135,7 +142,8 @@ export async function applyRegenerateWorkout({
     `${workout.rationale ?? ""}\n` +
     (workout.workoutStructure
       ? `\nWorkout structure:\n${workout.workoutStructure}`
-      : "")
+      : "") +
+    calendarNote
   ).trim();
 }
 

@@ -572,12 +572,10 @@ export async function replanWeekWorkouts(
         trainingImplication: notes ?? "Follow the plan.",
       };
 
-  // Wipe existing prescriptions for all target dates so the loop inserts fresh
-  await db
-    .from("prescribed_workouts")
-    .delete()
-    .eq("athlete_id", athleteId)
-    .in("workout_date", dates);
+  // Nothing is deleted: locked (pushed/confirmed) days are skipped by the single write path.
+  const rxDeps = prescriptionDeps();
+  const constraints = constraintsFromReadiness(recoveryContext.readiness);
+  let skipped = 0;
 
   // Fetched once and reused every iteration — it's about the athlete's
   // past sessions, unaffected by what this loop is about to plan.
@@ -613,21 +611,30 @@ export async function replanWeekWorkouts(
         intensity: p.intensity,
       })),
       recentKeySessions,
+      constraints,
     });
 
-    await db.from("prescribed_workouts").insert({
-      athlete_id: athleteId,
-      workout_date: date,
-      sport: workout.sport,
-      duration_min: workout.durationMin,
-      intensity: workout.intensity,
-      session_type: workout.sessionType ?? null,
-      energy_system: workout.energySystem ?? null,
-      structure: workout.workoutStructure,
-      rationale: workout.rationale,
-      agent_output: workout,
-      model_used: MODEL,
-    });
+    const saved = await savePrescription(
+      rxDeps,
+      athleteId,
+      date,
+      {
+        sport: workout.sport,
+        durationMin: workout.durationMin,
+        intensity: workout.intensity,
+        sessionType: workout.sessionType ?? null,
+        energySystem: workout.energySystem ?? null,
+        structure: workout.workoutStructure,
+        rationale: workout.rationale,
+        agentOutput: workout,
+        modelUsed: MODEL,
+      },
+      { intent: "system", source: "replan" },
+    );
+    if (saved.result === "skipped") {
+      skipped++;
+      continue;
+    }
 
     console.log(
       `[replan] ${date}: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,
@@ -641,5 +648,6 @@ export async function replanWeekWorkouts(
     });
   }
 
+  if (skipped) console.log(`[replan] Kept ${skipped} locked day(s) unchanged`);
   return planned;
 }

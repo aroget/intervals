@@ -13,7 +13,8 @@ import { runRecoveryAgent } from "../../agents/recovery/agent.js";
 import { runCoachAgent } from "../../agents/coach/agent.js";
 import { intervalsCommitDeps } from "../../data/intervals/commitDeps.js";
 import { commitPrescription } from "../../data/intervals/commit.js";
-import { db } from "../../db/client.js";
+import { savePrescription } from "../../agents/prescriptions/save.js";
+import { prescriptionDeps } from "../../agents/prescriptions/prescriptionDeps.js";
 import { getTodayDate, isIsoDate } from "../../utils/dates.js";
 import type { CoachOutput } from "../../agents/coach/schema.js";
 
@@ -120,22 +121,27 @@ workout.post("/:athleteId/push", async (c) => {
       return c.json({ error: `A workout for ${date} is already pushed to Intervals.icu` }, 409);
     }
     const w = body.workout;
-    const { error } = await db.from("prescribed_workouts").upsert(
-      {
-        athlete_id: athleteId,
-        workout_date: date,
-        sport: w.sport,
-        duration_min: w.durationMin,
-        intensity: w.intensity,
-        session_type: w.sessionType ?? null,
-        energy_system: w.energySystem ?? null,
-        structure: w.workoutStructure,
-        rationale: w.rationale,
-        agent_output: w,
-      },
-      { onConflict: "athlete_id,workout_date" },
-    );
-    if (error) return c.json({ error: error.message }, 500);
+    try {
+      await savePrescription(
+        prescriptionDeps(),
+        athleteId,
+        date,
+        {
+          sport: w.sport,
+          durationMin: w.durationMin,
+          intensity: w.intensity,
+          sessionType: w.sessionType ?? null,
+          energySystem: w.energySystem ?? null,
+          structure: w.workoutStructure,
+          rationale: w.rationale,
+          agentOutput: w,
+          modelUsed: undefined,
+        },
+        { intent: "athlete", source: "push" },
+      );
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
   } else if (!existing) {
     return c.json({ error: `No prescribed workout found for ${date}` }, 404);
   }
