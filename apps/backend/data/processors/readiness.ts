@@ -93,6 +93,7 @@ export function buildComputedMetrics(params: {
   cycleStartDate: string;
   weeklyMaxHours: Record<string, number>;
   today?: string;
+  weekTypeOverride?: ComputedMetrics["cycleWeekType"];
 }): ComputedMetrics {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
   const { atl, ctl, tsb } = computeTrainingLoad(params.activities);
@@ -112,7 +113,7 @@ export function buildComputedMetrics(params: {
     ctl: Math.round(ctl * 10) / 10,
     tsb: Math.round(tsb * 10) / 10,
     cycleWeekNumber: cycle.weekNumber,
-    cycleWeekType: cycle.weekType,
+    cycleWeekType: params.weekTypeOverride ?? cycle.weekType,
     todayMaxHours,
     trainingQuality: null, // Calculated separately in daily.ts
   };

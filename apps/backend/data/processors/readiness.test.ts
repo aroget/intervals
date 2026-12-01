@@ -156,3 +156,20 @@ describe("buildComputedMetrics", () => {
     expect(metrics.todayMaxHours).toBe(1);
   });
 });
+
+describe("buildComputedMetrics — weekTypeOverride", () => {
+  const today = "2026-11-10";
+  const logs = Array.from({ length: 14 }, (_, i) => makeLog(today, 13 - i, {}));
+  const common = { logs, activities: [] as Activity[], cycleStartDate: "2026-05-04", weeklyMaxHours: {}, today };
+
+  it("uses the cycle's week type by default", () => {
+    expect(buildComputedMetrics(common).cycleWeekType).toBeDefined();
+  });
+
+  it("uses the override when given and leaves the week number alone", () => {
+    const base = buildComputedMetrics(common);
+    const m = buildComputedMetrics({ ...common, weekTypeOverride: "recovery" });
+    expect(m.cycleWeekType).toBe("recovery");
+    expect(m.cycleWeekNumber).toBe(base.cycleWeekNumber);
+  });
+});
