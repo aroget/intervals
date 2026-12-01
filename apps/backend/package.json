@@ -17,6 +17,7 @@
     "block-summary": "tsx agents/blockSummary.ts",
     "check:schema": "tsx scripts/checkPhase0Schema.ts",
     "check:schema:p1": "tsx scripts/checkPhase1Schema.ts",
+    "report:completion": "tsx scripts/completionReport.ts",
     "test": "vitest run"
   },
   "keywords": [],
