@@ -3,7 +3,7 @@
 import { addDays } from "../../utils/dates.js";
 import { NotebookOpSchema, type NewNotebookItem, type NotebookItem, type NotebookItemPatch } from "./types.js";
 
-export type Actor = "athlete_ui" | "llm";
+export type Actor = "athlete_ui" | "llm" | "system";
 
 export interface OpsContext {
   today: string;

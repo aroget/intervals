@@ -53,3 +53,18 @@ describe("resolveThreshold", () => {
     expect(thresholdValue("notebook.excused_days_checkin", { overrides: { "notebook.excused_days_checkin": Number.NaN } })).toBe(7);
   });
 });
+
+describe("thresholdValue bounds", () => {
+  it("clamps tightening overrides to the key's sane bounds", () => {
+    const s = (v: number) => ({ level: "intermediate" as const, overrides: { "notebook.pain_stop_severity": v }, calibration: {} });
+    expect(thresholdValue("notebook.pain_stop_severity", s(0))).toBe(1);
+    expect(thresholdValue("notebook.pain_stop_severity", s(2))).toBe(2);
+    expect(thresholdValue("notebook.pain_stop_severity", s(9))).toBe(4);
+  });
+  it("bounds the illness return fraction and days", () => {
+    const f = (v: number) => ({ level: "intermediate" as const, overrides: { "notebook.illness_return_cap_fraction": v }, calibration: {} });
+    expect(thresholdValue("notebook.illness_return_cap_fraction", f(0))).toBeGreaterThanOrEqual(0.2);
+    const d = (v: number) => ({ level: "intermediate" as const, overrides: { "notebook.illness_return_days": v }, calibration: {} });
+    expect(thresholdValue("notebook.illness_return_days", d(99))).toBeLessThanOrEqual(14);
+  });
+});

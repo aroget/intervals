@@ -63,11 +63,14 @@ describe("resolveDayEffects: pain", () => {
     expect(r.noIntensity).toEqual([]);
   });
   it("lifts only after being at the clear level and unchanged for painClearDays", () => {
-    const worse = { severity: 2, trend: "worse" as const };
+    // A worsening trend is never lifted (see the hardening test), so the clear rule is only reachable when the stop
+    // severity is at/below the clear severity (a tightened override): use such thresholds here.
+    const tight = { ...th, painStopSeverity: 2 };
+    const clear = { severity: 2, trend: null };
     // at the clear level but touched yesterday -> still restricting
-    expect(resolveDayEffects([pain({ ...worse, updatedAt: "2026-12-01T09:00:00Z" })], "2026-12-02", th).sportRestrictions).toEqual({ run: ["moderate", "hard"] });
+    expect(resolveDayEffects([pain({ ...clear, updatedAt: "2026-12-01T09:00:00Z" })], "2026-12-02", tight).sportRestrictions).toEqual({ run: ["moderate", "hard"] });
     // at the clear level and unchanged for painClearDays -> lifted
-    expect(resolveDayEffects([pain({ ...worse, updatedAt: "2026-11-30T09:00:00Z" })], "2026-12-02", th).sportRestrictions).toEqual({});
+    expect(resolveDayEffects([pain({ ...clear, updatedAt: "2026-11-30T09:00:00Z" })], "2026-12-02", tight).sportRestrictions).toEqual({});
     // above the clear level: never lifts, however old
     expect(resolveDayEffects([pain({ severity: 4, updatedAt: "2026-11-01T09:00:00Z" })], "2026-12-02", th).sportRestrictions).toEqual({ run: ["moderate", "hard"] });
   });
@@ -109,5 +112,12 @@ describe("excusedDates", () => {
   it("runs an open-ended active item through the end of the range", () => {
     const items = [item({ kind: "health", subtype: "pain", startsOn: "2026-12-10", endsOn: null })];
     expect([...excusedDates(items, "2026-12-09", "2026-12-12")].sort()).toEqual(["2026-12-10", "2026-12-11", "2026-12-12"]);
+  });
+});
+
+describe("resolveDayEffects: pain hardening", () => {
+  it("does not lift a worsening pain item even if its severity is low and it has been untouched", () => {
+    const worse = item({ kind: "health", subtype: "pain", severity: 1, trend: "worse", sport: "run", startsOn: "2026-11-20", endsOn: null, updatedAt: "2026-11-25T10:00:00Z" });
+    expect(resolveDayEffects([worse], "2026-12-02", th).sportRestrictions).toEqual({ run: ["moderate", "hard"] });
   });
 });

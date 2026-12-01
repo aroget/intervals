@@ -261,3 +261,14 @@ describe("evidenceTiedToItem / isHealthLike", () => {
     expect(isHealthLike({ kind: "preference" })).toBe(false);
   });
 });
+
+describe("system actor", () => {
+  it("treats the system actor like the athlete UI (no LLM-only gates)", () => {
+    const sys = { ...ctx, actor: "system" as const };
+    const add = planNotebookOps([], [{ op: "add", item: { kind: "health", subtype: "other", summary: "Auto red flag", tags: ["red_flag"], source: "system", effects: [{ type: "no_intensity", levels: ["moderate", "hard"] }] } }], sys);
+    expect(add.rejected).toEqual([]);
+    const inserted = add.changes[0].change as { type: "insert"; item: { severity?: number | null; source: string } };
+    expect(inserted.item.severity ?? null).toBeNull();
+    expect(inserted.item.source).toBe("system");
+  });
+});

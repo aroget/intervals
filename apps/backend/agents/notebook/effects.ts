@@ -70,7 +70,7 @@ export function resolveDayEffects(items: NotebookItem[], date: string, th: Effec
       const stop = (i.severity ?? 0) >= th.painStopSeverity || i.trend === "worse";
       // Proxy for "at the clear level for N consecutive days": severity is at/below the clear level and the item has
       // not been touched for painClearDays. Any update (e.g. a new, worse reading) restarts the clock.
-      const cleared = i.severity !== null && i.severity <= th.painClearSeverity && datePart(i.updatedAt) <= addDays(date, -th.painClearDays);
+      const cleared = i.severity !== null && i.severity <= th.painClearSeverity && i.trend !== "worse" && datePart(i.updatedAt) <= addDays(date, -th.painClearDays);
       if (stop && !cleared) {
         if (i.sport) out.sportRestrictions[i.sport] = union(out.sportRestrictions[i.sport] ?? [], BOTH);
         else out.noIntensity = union(out.noIntensity, BOTH);

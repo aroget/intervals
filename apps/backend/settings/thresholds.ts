@@ -19,27 +19,30 @@ interface ThresholdDef {
   levels?: Partial<Record<Level, number>>;
   /** Present on safety keys: which direction is the more conservative one. */
   safety?: "lower_is_safer" | "higher_is_safer";
+  /** Sane [min, max] for safety keys; a resolved value is clamped into it (after the tighten-only rule). */
+  bounds?: readonly [number, number];
 }
 
 export const THRESHOLDS = {
   // Pain: stop intensity at/above this 0–10 severity (or when worsening) for the affected sport.
-  "notebook.pain_stop_severity": { default: 4, safety: "lower_is_safer" },
+  "notebook.pain_stop_severity": { default: 4, bounds: [1, 10], safety: "lower_is_safer" },
   // Pain: restriction lifts only once severity is at/below this…
-  "notebook.pain_clear_severity": { default: 2, safety: "lower_is_safer" },
+  "notebook.pain_clear_severity": { default: 2, bounds: [0, 5], safety: "lower_is_safer" },
   // …and has stayed there this many days.
-  "notebook.pain_clear_days": { default: 2, safety: "higher_is_safer" },
+  "notebook.pain_clear_days": { default: 2, bounds: [1, 14], safety: "higher_is_safer" },
   // Illness: days after the illness ends/resolves with no intensity and a capped duration.
-  "notebook.illness_return_days": { default: 3, levels: { beginner: 4 }, safety: "higher_is_safer" },
+  "notebook.illness_return_days": { default: 3, levels: { beginner: 4 }, bounds: [1, 14], safety: "higher_is_safer" },
   // Illness return: duration cap as a fraction of what would otherwise be prescribed.
-  "notebook.illness_return_cap_fraction": { default: 0.6, safety: "lower_is_safer" },
+  "notebook.illness_return_cap_fraction": { default: 0.6, bounds: [0.2, 1], safety: "lower_is_safer" },
   // Health items at/above this severity need athlete-quoted evidence to be resolved by the LLM.
-  "notebook.health_evidence_min_severity": { default: 4, safety: "lower_is_safer" },
+  "notebook.health_evidence_min_severity": { default: 4, bounds: [1, 10], safety: "lower_is_safer" },
   // More than this many excused days in a 4-week block prompts a check-in.
   "notebook.excused_days_checkin": { default: 7, levels: { beginner: 5 } },
 } as const satisfies Record<string, ThresholdDef>;
 
 export type ThresholdKey = keyof typeof THRESHOLDS;
 
+const clamp = (v: number, b?: readonly [number, number]) => (b ? Math.min(b[1], Math.max(b[0], v)) : v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 export function resolveThreshold(
@@ -60,9 +63,9 @@ export function resolveThreshold(
     if (!isNum(c.value)) continue;
     if (def.safety === "lower_is_safer" && c.value > base) continue; // would loosen → ignore
     if (def.safety === "higher_is_safer" && c.value < base) continue; // would loosen → ignore
-    return { value: c.value, source: c.source };
+    return { value: clamp(c.value, def.bounds), source: c.source };
   }
-  return { value: base, source: baseSource };
+  return { value: clamp(base, def.bounds), source: baseSource };
 }
 
 export function thresholdValue(key: ThresholdKey, settings?: Partial<AthleteSettings>): number {
