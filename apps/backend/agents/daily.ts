@@ -14,6 +14,7 @@
  *         compliance-flag columns), goal_milestones.status (sole writer —
  *         blockSummary.ts owns .checkpoints, see its header), agent_memories.
  */
+import { todayFor } from "../utils/dates.js";
 import { loadConversationContext } from "./chat/conversationContext.js";
 import "dotenv/config";
 import { db } from "../db/client.js";
@@ -83,7 +84,7 @@ export async function loadAthleteProfile(
 
 export async function runDailyAnalysis(
   athleteId: string = ATHLETE_ID,
-  today: string = new Date().toISOString().slice(0, 10),
+  today?: string,
   upcomingWorkouts?: {
     date: string;
     sport: string;
@@ -95,6 +96,9 @@ export async function runDailyAnalysis(
   force = false,
   now: Date = new Date(),
 ): Promise<void> {
+  // Resolve the athlete-local date from the profile timezone (UTC would flip "today" at the wrong hour).
+  const profile = cachedProfile ?? (await loadProfile(athleteId));
+  today ??= todayFor(profile.timezone ?? "UTC", now);
   console.log(`[daily] Running analysis for ${athleteId} on ${today}`);
 
   // Idempotency check — check both tables independently
@@ -133,8 +137,7 @@ export async function runDailyAnalysis(
     ]);
   }
 
-  const [profile, logs, activities] = await Promise.all([
-    cachedProfile ? Promise.resolve(cachedProfile) : loadProfile(athleteId),
+  const [logs, activities] = await Promise.all([
     loadWellness(athleteId, 90),
     loadActivities(athleteId, 90),
   ]);
@@ -441,7 +444,7 @@ export async function runDailyAnalysis(
 
   // Always re-prescribe today's workout with fresh data
   // For future dates, keep tentative plan for calendar view
-  const isToday = today === now.toISOString().slice(0, 10);
+  const isToday = today === todayFor(profile.timezone ?? "UTC", now);
   const shouldUpdate = !existingWorkout || force || isToday;
 
   if (shouldUpdate) {

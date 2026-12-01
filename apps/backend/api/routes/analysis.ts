@@ -18,7 +18,9 @@ import {
   loadWellness,
   loadActivityIntervals,
   loadPrescribedWorkouts,
+  loadProfile,
 } from "../../db/loaders.js";
+import { todayFor } from "../../utils/dates.js";
 import { analyzeAllRecoveryPatterns } from "../../data/processors/recoveryPatterns.js";
 import { predictTomorrowReadiness } from "../../data/processors/readinessPrediction.js";
 import { detectAllComplianceFrictions } from "../../data/processors/complianceFriction.js";
@@ -69,9 +71,10 @@ analysis.get("/:athleteId/today", async (c) => {
 /** POST /analysis/:athleteId/run — manually trigger daily analysis */
 analysis.post("/:athleteId/run", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const today = new Date().toISOString().slice(0, 10);
 
   try {
+    const profile = await loadProfile(athleteId);
+    const today = todayFor(profile.timezone ?? "UTC");
     await Promise.all([
       db
         .from("daily_analyses")
