@@ -30,7 +30,7 @@ describe("detectSymptoms", () => {
   it("scans every occurrence and every pattern (B)", () => {
     expect(detectSymptoms("I don't have chest pain but I fainted").level).toBe("stop");
     expect(detectSymptoms("no chest pain. later chest pain started").level).toBe("stop");
-    expect(detectSymptoms("no chest pain, but heart racing").level).toBe("stop");
+    expect(detectSymptoms("no chest pain, but heart racing at rest").level).toBe("stop");
   });
   it("negation is local (C)", () => {
     expect(detectSymptoms("I'm not sure why, but I have chest pain").level).toBe("stop");
@@ -45,14 +45,17 @@ describe("detectSymptoms", () => {
     expect(detectSymptoms("I don\u2019t have chest pain").level).toBeNull();
     expect(detectSymptoms("ich bin fast ohnma\u0308chtig geworden").level).toBe("stop");
   });
+  it("does not treat training vocabulary as a symptom", () => {
+    expect(detectSymptoms("heute Kreislauftraining im Studio").level).toBeNull();
+  });
   it("catches the missed phrasings (E)", () => {
     const en = [
       "my chest hurts", "chest discomfort on the climb", "my chest is tight", "tight chest since lunch", "pressure on my chest", "squeezing in the left chest",
       "pain down my left arm", "jaw pain while running", "I blacked out", "total blackout", "I almost collapsed", "I lost consciousness", "I felt like I would pass out",
-      "my heart was pounding", "heart fluttering", "irregular heartbeat", "skipped beats", "I can't catch my breath", "unable to get air", "trouble breathing", "difficulty breathing", "shortness of breath",
+      "my heart is pounding at rest", "heart fluttering", "irregular heartbeat", "skipped beats", "I can't catch my breath", "unable to get air", "trouble breathing", "difficulty breathing",
     ];
-    const de = ["meine Brust tut weh", "Druck in der Brust", "Stechen in meiner Brust", "Brustenge", "Schmerzen in der Brust", "Kreislaufprobleme", "ich bin kollabiert", "bewusstlos", "Herzklopfen", "Luftnot", "ich bekomme keine Luft", "schwarz vor den Augen"];
+    const de = ["meine Brust tut weh", "Druck in der Brust", "Stechen in meiner Brust", "Brustenge", "Schmerzen in der Brust", "ich bin kollabiert", "bewusstlos", "Herzklopfen", "Luftnot", "ich bekomme keine Luft", "schwarz vor den Augen"];
     for (const t of [...en, ...de]) expect(detectSymptoms(t).level, t).toBe("stop");
-    for (const t of ["I feel lightheaded", "a bit dizzy", "short of breath after stairs"]) expect(detectSymptoms(t).level, t).toBe("checkin");
+    for (const t of ["I feel lightheaded", "a bit dizzy", "short of breath after stairs", "shortness of breath after the intervals", "my heart was pounding on the hill repeats", "Kreislaufprobleme heute"]) expect(detectSymptoms(t).level, t).toBe("checkin");
   });
 });

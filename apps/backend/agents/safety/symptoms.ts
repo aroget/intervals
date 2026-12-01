@@ -13,16 +13,16 @@ const STOP = [
   // consciousness
   /\b(faint(ed|ing)?|passed out|blacked out)\b/i, /\bblack(ed)? ?out\b/i, /\bblackout\b/i, /\bcollaps\w+/i, /lost consciousness/i, /\bpass(ing)? out\b/i,
   // heart
-  /palpitations?/i, /heart (was |is |has been )?(racing|pounding|skipping|fluttering)( at rest)?/i, /irregular heartbeat/i, /skipped beats?/i,
+  /palpitations?/i, /heart (was |is |has been )?(racing|pounding) (at rest|while resting|when resting)/i, /heart (was |is |has been )?(skipping|fluttering)/i, /irregular heartbeat/i, /skipped beats?/i,
   // breathing
   /(can'?t|cannot|struggl\w+ to|unable to) breathe/i, /(can'?t|cannot|unable to) (catch my breath|get (any )?air)/i,
-  /(hard|difficult|trouble|difficulty) (to )?breath(e|ing)/i, /shortness of breath/i,
+  /(hard|difficult|trouble|difficulty) (to )?breath(e|ing)/i,
   // German
   /brustschmerz\w*/i, /schmerzen in (der|meiner) brust/i, /brust (tut|schmerzt)/i, /(druck|enge|stechen) (in|auf) (der|meiner) brust/i, /brustenge/i,
-  /kreislauf\w*/i, /kollabiert/i, /bewusstlos/i, /herzklopfen/i, /luftnot/i, /keine luft/i, /schwarz vor (den )?augen/i,
+  /kollabiert/i, /bewusstlos/i, /herzklopfen/i, /luftnot/i, /keine luft/i, /schwarz vor (den )?augen/i,
   /ohnm[aä]cht\w*/i, /herzrasen/i, /herzstolpern/i, /atemnot/i,
 ];
-const CHECKIN = [/\bdizz(y|iness)\b/i, /short of breath/i, /breathless/i, /light-?headed/i, /schwindel\w*/i, /schwindlig/i, /atemlos/i];
+const CHECKIN = [/heart (was |is |has been )?(racing|pounding)/i, /shortness of breath/i, /kreislauf(?!training)\w*/i, /\bdizz(y|iness)\b/i, /short of breath/i, /breathless/i, /light-?headed/i, /schwindel\w*/i, /schwindlig/i, /atemlos/i];
 
 // A negator must sit right before the phrase (<= 12 chars), and the window is cut at a contrast word or comma.
 const NEGATOR =
