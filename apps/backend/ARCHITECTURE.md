@@ -81,6 +81,7 @@ this codebase currently tracks actual cache hit rate.)
 | `pnpm daily-cycle:full` | `runFullDailyCycle({full:true})` | 90-day resync + analysis |
 | `pnpm sync` / `pnpm sync:full` | `runSync()` only | no analysis — for manual data-only refresh |
 | `pnpm analyze` | `runDailyAnalysis()` only | assumes sync already ran |
+| `pnpm check:schema:p1` | `scripts/checkPhase1Schema.ts` | read-only check that the Phase 1 migration (notebook, settings, chat seq) has been applied |
 | `pnpm block-summary` | `runBlockSummary()` | no-ops unless today is a block boundary |
 | `POST /sync` (api/routes/sync.ts) | `runFullDailyCycle()` | |
 | `.github/workflows/daily-cycle.yml` | `pnpm daily-cycle` | 05:00 UTC daily — replaces the old separate daily-sync/daily-analysis workflows (see git history if you need the old fixed-30-min-buffer version) |
@@ -92,7 +93,7 @@ this codebase currently tracks actual cache hit rate.)
 
 ## Completion
 
-`data/processors/completion.ts` classifies a committed prescription as done_paired / done_unpaired / not_done (trust Intervals pairing; fall back to the pushed workout's name, since Intervals does not pair a workout executed off-target) and `pnpm report:completion` prints the rates (read-only). A name match on a prescription that was never linked counts as an inferred commit (`inferredCommit`, counted in `inferredCommits`).
+`data/processors/completion.ts` classifies committed prescriptions as done_paired / done_unpaired / not_done (trust Intervals pairing; fall back to the pushed workout's name, since Intervals does not pair a workout executed off-target) and `pnpm report:completion` prints the rates (read-only). It also infers commits from a name match: a name match on a prescription that was never linked counts as an inferred commit (`inferredCommit`, counted in `inferredCommits`).
 
 ## HTTP routes (`api/routes/*.ts`, mounted in `api/index.ts`)
 
@@ -124,7 +125,7 @@ more than one **W** entry means the columns are split — see the note.
 | `athlete_profiles` | setup.ts, athlete.ts (PUT), data/sync/pipeline.ts (thresholds only) | almost everywhere, via `loadProfile` | `GET /athlete/:id` and `getCyclePosition` tool now route through `loadProfile` too (previously bypassed it with raw snake_case selects). |
 | `chat_messages` / `chat_threads` | agents/chat/agent.ts (messages); agents/chat/threads.ts (thread creation); agents/chat/contextWindow.ts (**sole writer** of `chat_threads.rolling_summary`/`.summarized_message_count`) | agents/chat/agent.ts, chat.ts route, agents/chat/threads.ts, agents/chat/contextWindow.ts | No shared loader yet — shapes are consistent today but there's no typed contract enforcing that. Lower priority per the last sweep (single consumer family). `contextWindow.ts` bounds per-turn LLM context: an append-only raw window (grows turn to turn, folded back to ~8 messages in one batch once it passes ~20 — not a continuously-sliding window, which would invalidate provider prompt caching every turn) plus a rolling summary of everything already folded. Otherwise a persisted thread (see `threads.ts` above) would resend its ENTIRE history every turn forever, unbounded cost growth. Distinct from the one-time `chat_summary` `agent_memories` write in agent.ts, which is for OTHER future threads to find via semantic search, not this one's own context. |
 | `athlete_profiles.active_chat_thread_id` | agents/chat/threads.ts (**sole writer**) | agents/chat/threads.ts | Server-side "which thread is the athlete currently on" — resolved via `GET /chat/threads/active`, reset via `POST /chat/threads` ("clear context" in the UI). Not part of the general `AthleteProfile` shared type — it's chat-feature-internal state, deliberately kept out of `loadProfile`. `ON DELETE SET NULL` on the FK means a deleted thread naturally clears this rather than dangling. |
-| `athlete_notebook` | `agents/notebook/store.ts` ONLY (via `applyNotebookOps` -> pure `planNotebookOps`) | `loadNotebook` (Phase 3b wires it into the coach) | Not yet read by any agent. |
+| `athlete_notebook` | `agents/notebook/store.ts` ONLY (via `applyNotebookOps` -> pure `planNotebookOps`) | `loadNotebook` (Phase 3b wires it into the coach); the `/notebook` route (GET list) and `scripts/completionReport.ts` (`pnpm report:completion`, for the excused-day join) | Not yet read by any agent. |
 | `athlete_settings` | none yet (rows created by hand / later settings UI) | `settings/loadSettings.ts` (`getThreshold`) | All tunable numbers live in `settings/thresholds.ts`. |
 | `chat_messages` / `chat_threads` (Phase 1 columns) | — | — | `seq`, `kind`, `meta`, `extracted_seq` added for the Phase 2 extractor; unused today. |
 | `block_summaries` | agents/blockSummary.ts | getBlockHistory tool | Single reader today — no loader yet, same reasoning as chat_messages. |
