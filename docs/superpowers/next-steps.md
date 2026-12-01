@@ -4,7 +4,7 @@ Branch `feat/coaching-loop` (about 45 commits, not merged, not pushed). Phase 0 
 
 ## Decisions waiting on you
 1. Merge `feat/coaching-loop` now, or keep building on it? (Recommended: merge. Safe either way.)
-2. Do Phase 0-SEC (backend auth, ~1.5–2 days) before Phase 2? (Recommended: yes. `/notebook` and the push route's `{workout}` write are unauthenticated.)
+2. ~~Phase 0-SEC (backend auth)~~ Decided 2026-12-01: leave auth as it is for now (single user). Revisit before any second user or public deployment; `/notebook` and the push route's `{workout}` write are unauthenticated.
 
 ## Small things to close first
 - Push today's workout from the dashboard twice: expect one Intervals event, `created: true` then `false` (the one Phase 0 live check not done; creates a real event, so you trigger it).
@@ -18,7 +18,7 @@ Branch `feat/coaching-loop` (about 45 commits, not merged, not pushed). Phase 0 
 Chat tool `recordAthleteFact` replacing `saveMemory`, post-turn extractor (CAS watermark on `extracted_seq`, catch-up in the cron), summary changes, notebook-in-chat context, "What your coach knows" panel, Intervals calendar ingest (RACE/SICK/INJURED/HOLIDAY auto, NOTE as proposals; ignore the "Coach Notes"/"AI Coach Analysis" events, those are your v1), fixture evals.
 
 **Must be done before any LLM can write the notebook (carried from Phase 1 reviews):**
-- Backend auth (Phase 0-SEC), or at least before the panel ships.
+- Backend auth: deferred by owner decision (see above). Not a Phase 2 blocker.
 - Evidence rule for resolving health items is too loose: any 12+ char quote from any athlete message passes. Tie it to the item (shared content word, stopwords) or add a second-pass check.
 - Gate LLM-added health items that have no severity (currently never gated); extractor must default severity.
 - `isMissingTableError` (settings/) should match only codes `42P01`/`PGRST205` plus exact fallback messages, so a permission error can't silently reset tightened safety thresholds.
