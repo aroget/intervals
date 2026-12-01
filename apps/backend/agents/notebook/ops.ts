@@ -46,15 +46,19 @@ function overlaps(aS: string | null | undefined, aE: string | null | undefined, 
   return aStart <= bEnd && bStart <= aEnd;
 }
 
-const squash = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+const squash = normText;
+const EVIDENCE_MIN_CHARS = 12;
+const EVIDENCE_MIN_WORDS = 2;
 
+/** Evidence must be a substantial, whole-word, punctuation/case/space-insensitive quote of an athlete message. */
 function evidenceQuoted(evidence: string | null | undefined, messages: string[]): boolean {
-  if (!evidence || !squash(evidence)) return false;
+  if (!evidence) return false;
   const needle = squash(evidence);
-  return messages.some((m) => squash(m).includes(needle));
+  if (needle.length < EVIDENCE_MIN_CHARS || needle.split(" ").length < EVIDENCE_MIN_WORDS) return false;
+  return messages.some((m) => ` ${squash(m)} `.includes(` ${needle} `));
 }
 
-const significantHealth = (it: NotebookItem, minSeverity: number) => it.kind === "health" && (it.severity ?? 0) >= minSeverity;
+const isLlmSource = (s: string | undefined) => s === "chat" || s === "extractor";
 
 export function planNotebookOps(
   existing: NotebookItem[],
@@ -64,6 +68,8 @@ export function planNotebookOps(
   const changes: { index: number; change: PlannedChange }[] = [];
   const rejected: RejectedOp[] = [];
   const byId = new Map(existing.map((i) => [i.id, i]));
+  // Working copy: planned updates/resolves are applied so later ops in the batch see current state.
+  const working = new Map(existing.map((i) => [i.id, { ...i }]));
   // Items added earlier in this batch participate in dedupe only.
   const batchAdds: NewNotebookItem[] = [];
 
@@ -76,7 +82,7 @@ export function planNotebookOps(
     const op = parsed.data;
 
     if (op.op === "add") {
-      const it = op.item;
+      const it = ctx.actor === "llm" && isLlmSource(op.item.source) ? op.item : ctx.actor === "llm" ? { ...op.item, source: "chat" as const } : op.item;
       if (!datesSane(it.startsOn, it.endsOn, ctx.today)) {
         rejected.push({ index, reason: "bad_dates" });
         return;
@@ -98,8 +104,9 @@ export function planNotebookOps(
       return;
     }
 
-    const target = byId.get(op.id);
-    if (!target) {
+    const original = byId.get(op.id);
+    const target = working.get(op.id);
+    if (!original || !target) {
       rejected.push({ index, reason: "unknown_id" });
       return;
     }
@@ -112,29 +119,36 @@ export function planNotebookOps(
       const patch = op.patch;
       const startsOn = patch.startsOn !== undefined ? patch.startsOn : target.startsOn;
       const endsOn = patch.endsOn !== undefined ? patch.endsOn : target.endsOn;
-      if (!datesSane(startsOn, endsOn, ctx.today)) {
+      // Window applies only to touched fields; ordering applies to the merged pair.
+      const windowOk = datesSane(patch.startsOn, patch.endsOn, ctx.today);
+      if (!windowOk || (startsOn && endsOn && startsOn > endsOn)) {
         rejected.push({ index, reason: "bad_dates" });
         return;
       }
-      if (ctx.actor === "llm" && significantHealth(target, ctx.evidenceMinSeverity)) {
+      const gateSeverity = Math.max(original.severity ?? 0, target.severity ?? 0);
+      if (ctx.actor === "llm" && target.kind === "health" && gateSeverity >= ctx.evidenceMinSeverity) {
         const touchesSafety =
           patch.effects !== undefined ||
           patch.endsOn !== undefined ||
-          (patch.severity !== undefined && (patch.severity ?? 0) < (target.severity ?? 0));
+          (patch.startsOn !== undefined && patch.startsOn !== target.startsOn) ||
+          (patch.severity !== undefined && (patch.severity ?? 0) < gateSeverity);
         if (touchesSafety && !evidenceQuoted(patch.evidence, ctx.athleteMessages)) {
           rejected.push({ index, reason: "evidence_required" });
           return;
         }
       }
+      working.set(target.id, { ...target, ...patch } as NotebookItem);
       changes.push({ index, change: { type: "update", id: target.id, patch } });
       return;
     }
 
     // resolve
-    if (ctx.actor === "llm" && significantHealth(target, ctx.evidenceMinSeverity) && !evidenceQuoted(op.evidence, ctx.athleteMessages)) {
+    const resolveSeverity = Math.max(original.severity ?? 0, target.severity ?? 0);
+    if (ctx.actor === "llm" && target.kind === "health" && resolveSeverity >= ctx.evidenceMinSeverity && !evidenceQuoted(op.evidence, ctx.athleteMessages)) {
       rejected.push({ index, reason: "evidence_required" });
       return;
     }
+    working.set(target.id, { ...target, status: "resolved" });
     changes.push({ index, change: { type: "resolve", id: target.id, evidence: op.evidence ?? null } });
   });
 

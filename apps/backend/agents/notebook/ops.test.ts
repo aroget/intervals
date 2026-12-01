@@ -102,3 +102,66 @@ describe("expiredItemIds", () => {
     expect(expiredItemIds(items, "2026-12-01")).toEqual(["a"]);
   });
 });
+
+describe("hardening: evidence quoting", () => {
+  const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null });
+  const msgs = (m: string[]) => ({ ...ctx, athleteMessages: m });
+  it("rejects short or single-word evidence and partial-word matches", () => {
+    for (const ev of ["a", "no", "my", "fine"]) {
+      expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: ev }], msgs(["my knee hurts badly", "not fine"])).rejected[0]?.reason).toBe("evidence_required");
+    }
+    expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: "knee hur" }], msgs(["my knee hurts badly"])).rejected[0]?.reason).toBe("evidence_required");
+  });
+  it("accepts punctuation/case/spacing differences", () => {
+    expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: "My knee is   FINE now," }], ctx).rejected).toEqual([]);
+  });
+  it("applies to update evidence too", () => {
+    const op = { op: "update", id: ID1, patch: { severity: 1, evidence: "fine" } };
+    expect(planNotebookOps([knee], [op], ctx).rejected[0]?.reason).toBe("evidence_required");
+    const ok = { op: "update", id: ID1, patch: { severity: 1, evidence: "my knee is fine now" } };
+    expect(planNotebookOps([knee], [ok], ctx).rejected).toEqual([]);
+  });
+});
+
+describe("hardening: startsOn, date window, batch staleness, source", () => {
+  const sick = item({ kind: "health", subtype: "pain", severity: 6, startsOn: "2026-11-01", endsOn: null });
+  it("gates startsOn changes on significant health items for the LLM only", () => {
+    const op = { op: "update", id: ID1, patch: { startsOn: "2027-06-01" } };
+    expect(planNotebookOps([sick], [op], ctx).rejected[0]?.reason).toBe("evidence_required");
+    expect(planNotebookOps([sick], [op], { ...ctx, actor: "athlete_ui" }).changes).toHaveLength(1);
+  });
+  it("applies the date window only to touched fields", () => {
+    const old = item({ startsOn: "2025-09-01", endsOn: null });
+    const op = { op: "update", id: ID1, patch: { severity: 8 } };
+    expect(planNotebookOps([old], [op], ctx).changes).toHaveLength(1);
+    expect(planNotebookOps([old], [op], { ...ctx, actor: "athlete_ui" }).changes).toHaveLength(1);
+  });
+  it("plans later ops against earlier ops in the same batch", () => {
+    const r = planNotebookOps([item({})], [{ op: "resolve", id: ID1 }, { op: "update", id: ID1, patch: { priority: 2 } }], ctx);
+    expect(r.rejected[0]).toMatchObject({ index: 1, reason: "not_active" });
+    const base = item({ startsOn: "2026-12-03", endsOn: "2026-12-20" });
+    const r2 = planNotebookOps([base], [
+      { op: "update", id: ID1, patch: { startsOn: "2026-12-10" } },
+      { op: "update", id: ID1, patch: { endsOn: "2026-12-05" } },
+    ], ctx);
+    expect(r2.changes).toHaveLength(1);
+    expect(r2.rejected[0]).toMatchObject({ index: 1, reason: "bad_dates" });
+  });
+  it("uses max(original, working) severity so a split loosening cannot dodge the gate", () => {
+    const knee = item({ kind: "health", severity: 6, endsOn: null, effects: [{ type: "no_intensity", levels: ["hard"] }] });
+    const r = planNotebookOps([knee], [
+      { op: "update", id: ID1, patch: { severity: 1, evidence: "my knee is fine now" } },
+      { op: "update", id: ID1, patch: { effects: [] } },
+    ], ctx);
+    expect(r.changes).toHaveLength(1);
+    expect(r.rejected[0]).toMatchObject({ index: 1, reason: "evidence_required" });
+  });
+  it("coerces non-chat/extractor sources to chat for the LLM only", () => {
+    for (const source of ["ui", "system", "intervals_calendar"]) {
+      const r = planNotebookOps([], [add({ source })], ctx);
+      expect(r.changes[0].change).toMatchObject({ item: { source: "chat" } });
+    }
+    expect(planNotebookOps([], [add({ source: "extractor" })], ctx).changes[0].change).toMatchObject({ item: { source: "extractor" } });
+    expect(planNotebookOps([], [add({ source: "ui" })], { ...ctx, actor: "athlete_ui" }).changes[0].change).toMatchObject({ item: { source: "ui" } });
+  });
+});
