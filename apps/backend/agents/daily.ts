@@ -93,6 +93,7 @@ export async function runDailyAnalysis(
   }[],
   cachedProfile?: AthleteProfile,
   force = false,
+  now: Date = new Date(),
 ): Promise<void> {
   console.log(`[daily] Running analysis for ${athleteId} on ${today}`);
 
@@ -440,7 +441,7 @@ export async function runDailyAnalysis(
 
   // Always re-prescribe today's workout with fresh data
   // For future dates, keep tentative plan for calendar view
-  const isToday = today === new Date().toISOString().slice(0, 10);
+  const isToday = today === now.toISOString().slice(0, 10);
   const shouldUpdate = !existingWorkout || force || isToday;
 
   if (shouldUpdate) {
