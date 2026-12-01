@@ -61,7 +61,7 @@ export function makeRecordAthleteFact(ctx: RecordAthleteFactContext): AgentTool<
     },
     async execute({ athleteId, ops }) {
       const items = await loadNotebook(athleteId);
-      const { ops: notebookOps, badRefs } = toNotebookOps((ops ?? []).slice(0, MAX_OPS), items, { threadId: ctx.threadId, messageAt: ctx.messageAt });
+      const { ops: notebookOps, badRefs } = toNotebookOps((Array.isArray(ops) ? ops : []).slice(0, MAX_OPS), items, { threadId: ctx.threadId, messageAt: ctx.messageAt });
       const result = await applyNotebookOps(athleteId, notebookOps, { actor: "llm", athleteMessages: ctx.athleteMessages });
       const bad = new Set(badRefs);
       const rejected = result.rejected.map((r) => ({ index: r.index, reason: bad.has(r.index) ? "unknown_ref" : r.reason, detail: r.detail }));
