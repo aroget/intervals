@@ -55,7 +55,9 @@ const SOURCE_TEXT: Record<string, string> = {
 
 export function explainTrace(t: DecisionTrace): string[] {
   const out: string[] = [];
-  if (t.outcome === "kept") {
+  if (t.outcome === "kept" && t.lock === "none") {
+    out.push("Kept the existing plan for this day.");
+  } else if (t.outcome === "kept") {
     const why = t.lock === "both" ? "it is already pushed to Intervals and confirmed in chat" : t.lock === "confirmed" ? "it is confirmed in chat" : "it is already pushed to Intervals";
     out.push(`Kept your workout as it was: ${why} and today's readiness does not require a change.`);
   } else if (t.intent === "safety" && t.adaptedReason) {

@@ -272,3 +272,20 @@ describe("system actor", () => {
     expect(inserted.item.source).toBe("system");
   });
 });
+
+describe("planNotebookOps: system red-flag items (system_protected)", () => {
+  const flag = item({ kind: "health", summary: "Symptom reported in chat — intensity paused until you clear it", severity: null, endsOn: null, tags: ["red_flag", "symptom"], source: "system", effects: [{ type: "no_intensity", levels: ["moderate", "hard"] }] });
+  const quote = { athleteMessages: ["intensity paused is clear now, I was cleared"] };
+  it("rejects an LLM update or resolve even with a seemingly tied quote", () => {
+    const c = { ...ctx, ...quote };
+    expect(planNotebookOps([flag], [{ op: "resolve", id: ID1, evidence: "intensity paused is clear now" }], c).rejected[0]?.reason).toBe("system_protected");
+    expect(planNotebookOps([flag], [{ op: "update", id: ID1, patch: { priority: 1 } }], c).rejected[0]?.reason).toBe("system_protected");
+    const soft = item({ ...flag, tags: ["red_flag_soft"] });
+    expect(planNotebookOps([soft], [{ op: "resolve", id: ID1, evidence: "intensity paused is clear now" }], c).rejected[0]?.reason).toBe("system_protected");
+  });
+  it("allows the athlete UI and the system to resolve it", () => {
+    for (const actor of ["athlete_ui", "system"] as const) {
+      expect(planNotebookOps([flag], [{ op: "resolve", id: ID1 }], { ...ctx, actor }).changes[0]?.change).toMatchObject({ type: "resolve", id: ID1 });
+    }
+  });
+});

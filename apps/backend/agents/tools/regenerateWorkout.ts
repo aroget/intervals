@@ -98,6 +98,7 @@ export async function applyRegenerateWorkout({
         flags: [],
         confidence: 0.8,
       };
+    // FAIL CLOSED: an error here propagates (tool error) rather than prescribing without the notebook limits.
     const ctx = await buildAthleteContext(athleteId, date, recovery.readiness, metrics.todayMaxHours * 60);
 
     let fallbackUsed = false;

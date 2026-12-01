@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { NotebookItem } from "../notebook/types.js";
-import { evaluatePhysio, planRedFlagItem, redFlagFromItems, stopItem, type RedFlagThresholds, type WellnessPoint } from "./redFlags.js";
+import { evaluatePhysio, maxTier, planRedFlagItem, redFlagFromItems, stopItem, type RedFlagThresholds, type WellnessPoint } from "./redFlags.js";
 
 const th: RedFlagThresholds = { rhrSoftDelta: 5, rhrSoftDays: 2, rhrHardDelta: 10, rhrHardDays: 3, hrvSoftSd: 1.5, hrvSoftDays: 5, softToHardDays: 7 };
 const TODAY = "2026-12-20";
@@ -38,6 +38,10 @@ describe("evaluatePhysio", () => {
   it("hard: a soft signal that persists 7 days", () => {
     expect(evaluatePhysio(series((a) => (a <= 6 ? { rhr: 56 } : {})), TODAY, th).tier).toBe("hard");
   });
+  it("a missing row for today (sync lag) anchors the run at yesterday", () => {
+    expect(evaluatePhysio(series((a) => (a === 0 ? null : a <= 3 ? { rhr: 61 } : {})), TODAY, th).tier).toBe("hard");
+    expect(evaluatePhysio(series((a) => (a === 0 ? null : a <= 2 ? { rhr: 56 } : {})), TODAY, th).tier).toBe("soft");
+  });
   it("a missing day breaks a run", () => {
     expect(evaluatePhysio(series((a) => (a === 1 ? null : a === 0 ? { rhr: 56 } : {})), TODAY, th).tier).toBe("none");
   });
@@ -62,6 +66,21 @@ describe("planRedFlagItem", () => {
     expect(it1?.summary).toMatch(/clinician|doctor|medical/i);
     expect(planRedFlagItem([item(["red_flag"])], "hard", TODAY, [])).toBeNull();
   });
+  it("an expired soft item does not suppress a new soft item; an open-ended hard one still does", () => {
+    const expired = item(["red_flag_soft"], { startsOn: "2026-12-10", endsOn: "2026-12-11" });
+    expect(planRedFlagItem([expired], "soft", TODAY, ["x"])).toMatchObject({ tags: ["red_flag_soft"] });
+    expect(planRedFlagItem([item(["red_flag_soft"], { endsOn: TODAY })], "soft", TODAY, [])).toBeNull();
+    expect(planRedFlagItem([expired, item(["red_flag"], { endsOn: null })], "soft", TODAY, [])).toBeNull();
+  });
+  it("truncates the reasons, never the clinician sentence", () => {
+    const long = ["resting HR far above your baseline for many days ".repeat(10)];
+    const hard = planRedFlagItem([], "hard", TODAY, long)!;
+    expect(hard.summary.length).toBeLessThanOrEqual(280);
+    expect(hard.summary.endsWith("Consider talking to a clinician.")).toBe(true);
+    const soft = planRedFlagItem([], "soft", TODAY, long)!;
+    expect(soft.summary.length).toBeLessThanOrEqual(280);
+    expect(soft.summary.endsWith("(automatic check)")).toBe(true);
+  });
   it("soft items never mention a doctor", () => {
     expect(planRedFlagItem([], "soft", TODAY, [])?.summary).not.toMatch(/clinician|doctor|medical/i);
   });
@@ -70,11 +89,24 @@ describe("planRedFlagItem", () => {
   });
 });
 
+describe("maxTier", () => {
+  it("returns the stronger tier", () => {
+    expect(maxTier("none", "soft")).toBe("soft");
+    expect(maxTier("hard", "soft")).toBe("hard");
+    expect(maxTier("none", "none")).toBe("none");
+  });
+});
+
 describe("redFlagFromItems", () => {
+  it("ignores flags that ended before today", () => {
+    expect(redFlagFromItems([{ tags: ["red_flag_soft"], endsOn: "2026-12-11" }], TODAY)).toBe("none");
+    expect(redFlagFromItems([{ tags: ["red_flag_soft"], endsOn: TODAY }], TODAY)).toBe("soft");
+    expect(redFlagFromItems([{ tags: ["red_flag"], endsOn: null }], TODAY)).toBe("hard");
+  });
   it("maps the active red-flag tags to a tier, hard winning over soft", () => {
-    expect(redFlagFromItems([])).toBe("none");
-    expect(redFlagFromItems([{ tags: ["injury"] }])).toBe("none");
-    expect(redFlagFromItems([{ tags: ["red_flag_soft"] }])).toBe("soft");
-    expect(redFlagFromItems([{ tags: ["red_flag_soft"] }, { tags: ["red_flag", "symptom"] }])).toBe("hard");
+    expect(redFlagFromItems([], TODAY)).toBe("none");
+    expect(redFlagFromItems([{ tags: ["injury"] }], TODAY)).toBe("none");
+    expect(redFlagFromItems([{ tags: ["red_flag_soft"] }], TODAY)).toBe("soft");
+    expect(redFlagFromItems([{ tags: ["red_flag_soft"] }, { tags: ["red_flag", "symptom"] }], TODAY)).toBe("hard");
   });
 });

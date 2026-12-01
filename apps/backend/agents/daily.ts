@@ -45,6 +45,7 @@ import {
 } from "../data/processors/trainingQuality.js";
 import { runRecoveryAgent } from "./recovery/agent.js";
 import { runPhysioRedFlags } from "./safety/redFlagRunner.js";
+import { maxTier } from "./safety/redFlags.js";
 import { loadWeekSoFar } from "./weekContext.js";
 import { runCoachAgent } from "./coach/agent.js";
 import { embed } from "./llm/adapter.js";
@@ -412,7 +413,16 @@ export async function runDailyAnalysis(
   }
 
   // ── Coach Agent ────────────────────────────────────────────────────────────
-  const ctx = await buildAthleteContext(athleteId, today, recovery.readiness, metrics.todayMaxHours * 60);
+  // FAIL CLOSED: if the notebook cannot be read we must neither replace a pushed workout nor prescribe without the athlete's
+  // limits. Keep whatever prescription exists and skip generation, the write and semantic memory; the next run retries.
+  let ctx: Awaited<ReturnType<typeof buildAthleteContext>>;
+  try {
+    ctx = await buildAthleteContext(athleteId, today, recovery.readiness, metrics.todayMaxHours * 60);
+  } catch (err) {
+    console.warn("[daily] Athlete context unavailable; keeping the existing prescription:", err instanceof Error ? err.name : "error");
+    console.log("[daily] Complete");
+    return;
+  }
   const constraints = ctx.constraints;
   let fallbackUsed = false;
   const isToday = today === todayFor(profile.timezone ?? "UTC", now);
@@ -431,7 +441,7 @@ export async function runDailyAnalysis(
     applied: ctx.applied,
     plannedSession: !!ctx.plannedRequest,
     adaptedReason: plan.reason,
-    redFlag: redFlag.tier,
+    redFlag: maxTier(redFlag.tier, ctx.redFlag),
     model: MODEL,
   };
 
@@ -655,12 +665,19 @@ export async function replanWeekWorkouts(
     });
 
     let fallbackUsed = false;
-    const ctx = await buildAthleteContext(
-      athleteId,
-      date,
-      date === analysisDate ? recoveryContext.readiness : "moderate",
-      metrics.todayMaxHours * 60,
-    );
+    // FAIL CLOSED: without the notebook we cannot honour the athlete's limits, so skip this date (its existing plan stays).
+    let ctx: Awaited<ReturnType<typeof buildAthleteContext>>;
+    try {
+      ctx = await buildAthleteContext(
+        athleteId,
+        date,
+        date === analysisDate ? recoveryContext.readiness : "moderate",
+        metrics.todayMaxHours * 60,
+      );
+    } catch (err) {
+      console.warn(`[replan] ${date} skipped, athlete context unavailable:`, err instanceof Error ? err.name : "error");
+      continue;
+    }
 
     const workout = await runCoachAgent({
       profile,

@@ -25,6 +25,11 @@ describe("explainTrace", () => {
     ]);
     expect(explainTrace(buildTrace({ ...base, outcome: "kept", confirmed: true }))[0]).toContain("confirmed in chat");
   });
+  it("does not claim a push or confirmation for a kept, unlocked day", () => {
+    const lines = explainTrace(buildTrace({ ...base, outcome: "kept" }));
+    expect(lines).toEqual(["Kept the existing plan for this day."]);
+    expect(lines.join(" ")).not.toMatch(/pushed|confirmed/);
+  });
   it("explains the source, limits, notebook items, planned session and fallback", () => {
     const lines = explainTrace(buildTrace({
       ...base, source: "regenerate", intent: "athlete", limits: ["No hard intensity", "Maximum duration: 45 min"],

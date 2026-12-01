@@ -6,6 +6,7 @@ import { getOrCreateActiveThread, startNewThread } from "../../agents/chat/threa
 import { db } from "../../db/client.js";
 import { detectSymptoms } from "../../agents/safety/symptoms.js";
 import { stopItem } from "../../agents/safety/redFlags.js";
+import { stopNotice } from "../../agents/safety/stopNotice.js";
 import { applyNotebookOps } from "../../agents/notebook/store.js";
 import { loadProfile } from "../../db/loaders.js";
 import { todayFor } from "../../utils/dates.js";
@@ -13,8 +14,6 @@ import { runExtractionForThread } from "../../agents/notebook/extractionRunner.j
 
 const chat = new Hono();
 
-const SYMPTOM_NOTICE =
-  "What you describe can be a sign of something that needs medical attention. Please stop training for now and talk to a doctor or emergency services, especially if it is happening now. I have paused all intense workouts until you tell me you are cleared. I am not a medical service.";
 const CHECKIN_NOTE =
   "The athlete may have mentioned a possible symptom. Ask one brief, calm check-in question about it. Do not diagnose and do not alarm.";
 
@@ -105,13 +104,19 @@ chat.post("/threads/:threadId/messages", async (c) => {
       if (symptom.level === "stop") {
         // Deterministic stop: pause intensity, tell the athlete plainly, and do not call the LLM.
         const tz = await loadProfile(thread.athlete_id as string).then((p) => p.timezone ?? "UTC").catch(() => "UTC");
-        await applyNotebookOps(thread.athlete_id as string, [{ op: "add", item: stopItem(todayFor(tz, new Date())) }], { actor: "system" }).catch(
-          (e) => console.warn("[chat] stop item not written:", e instanceof Error ? e.name : "error"),
-        );
-        await stream.writeSSE({ data: JSON.stringify({ type: "chunk", text: SYMPTOM_NOTICE }) });
+        // applyNotebookOps does not throw on a failed insert: inspect the result, and only claim a pause that exists.
+        const opsResult = await applyNotebookOps(thread.athlete_id as string, [{ op: "add", item: stopItem(todayFor(tz, new Date())) }], { actor: "system" }).catch((e) => {
+          console.warn("[chat] stop item not written:", e instanceof Error ? e.name : "error");
+          return null;
+        });
+        if (opsResult) {
+          console.log(`[chat] stop item: applied ${opsResult.applied.length}, rejected [${opsResult.rejected.map((r) => r.reason).join(",")}], failed ${opsResult.failed.length}`);
+        }
+        const notice = stopNotice(opsResult);
+        await stream.writeSSE({ data: JSON.stringify({ type: "chunk", text: notice }) });
         const { error: persistErr } = await db.from("chat_messages").insert([
           { thread_id: threadId, role: "user", content: body.message },
-          { thread_id: threadId, role: "assistant", content: SYMPTOM_NOTICE },
+          { thread_id: threadId, role: "assistant", content: notice },
         ]);
         if (persistErr) console.warn("[chat] stop messages not persisted:", persistErr.message);
         await db.from("chat_threads").update({ updated_at: new Date().toISOString() }).eq("id", threadId);

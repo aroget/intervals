@@ -19,7 +19,7 @@ export type PlannedChange =
 
 export interface RejectedOp {
   index: number;
-  reason: "invalid" | "unknown_id" | "not_active" | "duplicate" | "bad_dates" | "evidence_required";
+  reason: "invalid" | "unknown_id" | "not_active" | "duplicate" | "bad_dates" | "evidence_required" | "system_protected";
   detail?: string;
   existingId?: string;
 }
@@ -99,6 +99,7 @@ export function isSafetyProtected(
   return (item.severity ?? 0) >= evidenceMinSeverity || item.trend === "worse" || item.effects.some((e) => RESTRICTIVE_EFFECTS.has(e.type));
 }
 
+const isRedFlagTag = (t: string) => t === "red_flag" || t === "red_flag_soft";
 const isLlmSource = (s: string | undefined) => s === "chat" || s === "extractor";
 
 export function planNotebookOps(
@@ -155,6 +156,13 @@ export function planNotebookOps(
     }
     if (target.status !== "active") {
       rejected.push({ index, reason: "not_active" });
+      return;
+    }
+
+    // System-created red-flag items (physiology / symptom stop) can be changed only by the athlete UI or the system:
+    // an item's own summary words could otherwise satisfy the evidence rule, so no quote is enough for the LLM.
+    if (ctx.actor === "llm" && (original.tags.some(isRedFlagTag) || target.tags.some(isRedFlagTag))) {
+      rejected.push({ index, reason: "system_protected" });
       return;
     }
 

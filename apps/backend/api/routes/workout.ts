@@ -78,6 +78,7 @@ workout.post("/:athleteId/generate", async (c) => {
 
   const recentActivities = activities.slice(-14);
   const recentKeySessions = await getRecentKeySessions(athleteId);
+  // FAIL CLOSED: an error here propagates (500) rather than generating without the notebook limits.
   const ctx = await buildAthleteContext(athleteId, today, recovery.readiness, metrics.todayMaxHours * 60);
   const generated = await runCoachAgent({
     profile,

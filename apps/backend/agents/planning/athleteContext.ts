@@ -15,8 +15,10 @@ export interface AthleteDayContext extends DayContext {
 }
 
 export async function buildAthleteContext(athleteId: string, date: string, readiness: Readiness, todayMaxMin: number): Promise<AthleteDayContext> {
+  // FAIL CLOSED: a notebook/threshold read error must propagate. Silently planning without the notebook would drop every
+  // limit (including a hard chest-pain stop). Only the chat tail is optional context.
   const [items, th, tail] = await Promise.all([
-    loadNotebook(athleteId).catch(() => []),
+    loadNotebook(athleteId),
     loadEffectThresholds(athleteId),
     loadChatTail(athleteId).catch(() => null),
   ]);
@@ -28,7 +30,7 @@ export async function buildAthleteContext(athleteId: string, date: string, readi
   if (tail) sections.push(tail);
   return {
     ...day,
-    redFlag: redFlagFromItems(items),
+    redFlag: redFlagFromItems(items, date),
     contextText: sections.join("\n\n"),
     plannedRequest: day.planned
       ? { sport: day.planned.sport, durationMin: day.planned.durationMin, notes: `Planned by the athlete: ${day.planned.intensity} intensity. Do not exceed it.` }
