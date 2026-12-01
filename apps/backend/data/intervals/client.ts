@@ -128,7 +128,8 @@ export interface IntervalsWellness {
   weight: number | null;
   fatigue: number | null;
   mood: number | null;
-  sleepTime: number | null; // seconds
+  sleepSecs: number | null; // seconds (Intervals.icu field name; NOT sleepTime)
+  sleepQuality: number | null;
   sleepScore: number | null;
   bio: string | null;
   soreness: number | null;

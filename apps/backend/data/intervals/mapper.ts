@@ -117,6 +117,18 @@ export function fromDailyAnalysisRow(r: any): DailyAnalysis {
   };
 }
 
+/** Sleep fields from an Intervals.icu wellness payload (also used by the backfill script). */
+export function sleepFromRaw(raw: {
+  sleepSecs?: number | null;
+  sleepQuality?: number | null;
+}): { sleep_hours: number | null; sleep_quality: string | null } {
+  const secs = raw.sleepSecs;
+  return {
+    sleep_hours: secs ? Math.round((secs / 3600) * 10) / 10 : null,
+    sleep_quality: raw.sleepQuality != null ? String(raw.sleepQuality) : null,
+  };
+}
+
 /** Map Intervals.icu wellness API response → database row (snake_case) */
 export function toWellnessRow(e: IntervalsWellness, athleteId: string) {
   return {
@@ -126,9 +138,7 @@ export function toWellnessRow(e: IntervalsWellness, athleteId: string) {
     hrv_score: e.hrvScore,
     rhr: e.restingHR,
     sleep_score: e.sleepScore,
-    sleep_hours: e.sleepTime
-      ? Math.round((e.sleepTime / 3600) * 10) / 10
-      : null,
+    ...sleepFromRaw(e),
     raw_source: "intervals.icu",
     raw_data: e,
   };
