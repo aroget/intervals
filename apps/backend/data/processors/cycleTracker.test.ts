@@ -35,4 +35,19 @@ describe("cycleWeekBounds", () => {
   it("agrees with getCyclePosition on the week number", () => {
     expect(cycleWeekBounds("2026-05-04", "2026-05-20").weekNumber).toBe(getCyclePosition("2026-05-04", "2026-05-20").weekNumber);
   });
+
+  it("is floor-based for dates before the cycle start", () => {
+    const cases: [string, string, string, 1 | 2 | 3 | 4][] = [
+      ["2026-05-03", "2026-04-27", "2026-05-03", 4], // 1 day before
+      ["2026-04-27", "2026-04-27", "2026-05-03", 4], // 7 days before
+      ["2026-04-26", "2026-04-20", "2026-04-26", 3], // 8 days before
+      ["2026-04-04", "2026-03-30", "2026-04-05", 4], // 30 days before
+    ];
+    for (const [date, weekStart, weekEnd, weekNumber] of cases) {
+      const r = cycleWeekBounds("2026-05-04", date);
+      expect(r).toEqual({ weekStart, weekEnd, weekNumber });
+      expect(getDayOfWeek(r.weekStart)).toBe(getDayOfWeek("2026-05-04"));
+      expect(date >= r.weekStart && date <= r.weekEnd).toBe(true);
+    }
+  });
 });

@@ -132,7 +132,13 @@ export function cycleWeekBounds(
   date: string,
 ): { weekStart: string; weekEnd: string; weekNumber: 1 | 2 | 3 | 4 } {
   const { blockStart } = computeCurrentBlockBounds(cycleStartDate, date);
-  const { weekNumber } = getCyclePosition(cycleStartDate, date);
+  // Floor-based from blockStart so dates before cycleStartDate stay in 1..4.
+  const daysSinceBlockStart = Math.round(
+    (new Date(date + "T00:00:00Z").getTime() -
+      new Date(blockStart + "T00:00:00Z").getTime()) /
+      MS_PER_DAY,
+  );
+  const weekNumber = (Math.floor(daysSinceBlockStart / 7) + 1) as 1 | 2 | 3 | 4;
   const weekStart = addDays(blockStart, (weekNumber - 1) * 7);
   return { weekStart, weekEnd: addDays(weekStart, 6), weekNumber };
 }
