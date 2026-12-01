@@ -14,6 +14,7 @@
     "sync:full": "tsx data/sync/pipeline.ts --full",
     "analyze": "tsx agents/daily.ts",
     "block-summary": "tsx agents/blockSummary.ts",
+    "check:schema": "tsx scripts/checkPhase0Schema.ts",
     "test": "vitest run"
   },
   "keywords": [],

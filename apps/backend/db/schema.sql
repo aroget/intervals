@@ -268,3 +268,11 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 -- file ordering — chat_threads has to exist first for the FK.
 ALTER TABLE athlete_profiles
   ADD COLUMN IF NOT EXISTS active_chat_thread_id UUID REFERENCES chat_threads(id) ON DELETE SET NULL;
+
+-- ────────────────────────────────────────────────────────────────
+-- Phase 0 additions (see db/migrations/phase0_data_fixes_and_commit_store.sql)
+-- ────────────────────────────────────────────────────────────────
+-- activities: feel, session_rpe, icu_chat_id, paired_event_id
+-- prescribed_workouts: provider, provider_event_id, committed_at, provider_sync_pending
+-- athlete_profiles: timezone
+-- pending_actions: full table incl. expires_at (previously undocumented)
