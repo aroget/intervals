@@ -43,6 +43,8 @@ ALTER TABLE chat_messages
   ADD COLUMN IF NOT EXISTS seq  BIGINT,
   ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat','proactive')),
   ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}';
+-- Default set right away so live inserts during the backfill never get a NULL seq (SET NOT NULL below would fail).
+ALTER TABLE chat_messages ALTER COLUMN seq SET DEFAULT nextval('chat_messages_seq');
 
 -- Deterministic backfill: order existing rows by (created_at, role, id), continuing after any existing seq.
 WITH base AS (SELECT COALESCE(MAX(seq), 0) AS n FROM chat_messages),
@@ -59,8 +61,7 @@ SET seq = (SELECT n FROM base) + o.rn
 FROM ordered o
 WHERE m.id = o.id;
 
-SELECT setval('chat_messages_seq', COALESCE((SELECT MAX(seq) FROM chat_messages), 0) + 1, false);
-ALTER TABLE chat_messages ALTER COLUMN seq SET DEFAULT nextval('chat_messages_seq');
+SELECT setval('chat_messages_seq', GREATEST(COALESCE((SELECT MAX(seq) FROM chat_messages), 0) + 1, (SELECT last_value FROM chat_messages_seq)), false);
 ALTER TABLE chat_messages ALTER COLUMN seq SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS chat_messages_seq_idx ON chat_messages (seq);
 
