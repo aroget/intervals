@@ -20,13 +20,13 @@ const oldest = unlinked[0].workoutDate;
 const newest = unlinked[unlinked.length - 1].workoutDate;
 const events = await fetchEvents(oldest, newest);
 
-const { matches, unmatchedEvents, unmatchedDates } = matchEventsToPrescriptions(
+const { matches, fallbackMatches, unmatchedEvents, unmatchedDates } = matchEventsToPrescriptions(
   events,
   unlinked.map((r) => ({ workoutDate: r.workoutDate, sport: r.sport!, intensity: r.intensity!, durationMin: r.durationMin! })),
 );
 
 console.log(`${events.length} calendar events fetched (${oldest}→${newest})`);
-console.log(`matched ${matches.length} | prescriptions without an event ${unmatchedDates.length} | workout events without a prescription ${unmatchedEvents.length}`);
+console.log(`matched ${matches.length} (name ${matches.length - fallbackMatches.length}, fallback ${fallbackMatches.length}) | prescriptions without an event ${unmatchedDates.length} | workout events without a prescription ${unmatchedEvents.length}`);
 for (const e of unmatchedEvents.slice(0, 20)) console.log(`  unlinked event ${e.id} ${e.start_date_local.slice(0, 10)} "${e.name}"`);
 
 if (apply) {

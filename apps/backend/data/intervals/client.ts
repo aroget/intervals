@@ -161,6 +161,8 @@ export interface IntervalsCalendarEvent {
   category: string;
   start_date_local: string;
   name: string;
+  /** Intervals activity type (Run, Ride, ...); may be absent on non-workout events. */
+  type?: string | null;
   external_id?: string | null;
   paired_activity_id?: number | string | null;
 }
