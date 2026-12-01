@@ -2,6 +2,7 @@ import { savePrescription } from "../prescriptions/save.js";
 import { prescriptionDeps, reconcileDeps } from "../prescriptions/prescriptionDeps.js";
 import { reconcileCommitted } from "../prescriptions/reconcile.js";
 import type { RecoveryOutput } from "../recovery/schema.js";
+import { buildTrace } from "../prescriptions/trace.js";
 import { buildAthleteContext } from "../planning/athleteContext.js";
 import {
   loadProfile,
@@ -99,6 +100,7 @@ export async function applyRegenerateWorkout({
       };
     const ctx = await buildAthleteContext(athleteId, date, recovery.readiness, metrics.todayMaxHours * 60);
 
+    let fallbackUsed = false;
     const workout = await runCoachAgent({
       profile,
       metrics,
@@ -111,6 +113,9 @@ export async function applyRegenerateWorkout({
       recentKeySessions,
       conversationContext: ctx.contextText || null,
       constraints: ctx.constraints,
+      onFallback: () => {
+        fallbackUsed = true;
+      },
     });
 
     // Explicit, athlete-confirmed change: overrides a lock and is itself locked.
@@ -127,6 +132,12 @@ export async function applyRegenerateWorkout({
         structure: workout.workoutStructure,
         rationale: workout.rationale,
         agentOutput: workout,
+        decisionTrace: buildTrace({
+          at: new Date().toISOString(), source: "regenerate", intent: "athlete", outcome: "updated",
+          committed: false, confirmed: true, readiness: recovery.readiness,
+          limits: ctx.limits, applied: ctx.applied, plannedSession: !notes && !!ctx.plannedRequest, fallbackUsed,
+          adaptedReason: null, redFlag: ctx.redFlag, model: null,
+        }),
       },
       { intent: "athlete", source: "regenerate", confirmed: true },
     );

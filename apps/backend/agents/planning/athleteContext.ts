@@ -4,10 +4,13 @@ import { renderNotebookBlock } from "../chat/notebookContext.js";
 import { composeDayContext, type DayContext } from "../prescriptions/dayContext.js";
 import type { Readiness } from "../prescriptions/constraints.js";
 import { loadEffectThresholds, loadNotebook } from "../notebook/store.js";
+import { redFlagFromItems, type Tier } from "../safety/redFlags.js";
 import { loadChatTail } from "./chatTail.js";
 
 export interface AthleteDayContext extends DayContext {
   contextText: string;
+  /** Tier implied by the active notebook's red-flag tags (for the decision trace). */
+  redFlag: Tier;
   plannedRequest: { sport: string; durationMin: number; notes: string } | null;
 }
 
@@ -25,6 +28,7 @@ export async function buildAthleteContext(athleteId: string, date: string, readi
   if (tail) sections.push(tail);
   return {
     ...day,
+    redFlag: redFlagFromItems(items),
     contextText: sections.join("\n\n"),
     plannedRequest: day.planned
       ? { sport: day.planned.sport, durationMin: day.planned.durationMin, notes: `Planned by the athlete: ${day.planned.intensity} intensity. Do not exceed it.` }

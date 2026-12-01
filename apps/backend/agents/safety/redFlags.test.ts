@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { NotebookItem } from "../notebook/types.js";
-import { evaluatePhysio, planRedFlagItem, stopItem, type RedFlagThresholds, type WellnessPoint } from "./redFlags.js";
+import { evaluatePhysio, planRedFlagItem, redFlagFromItems, stopItem, type RedFlagThresholds, type WellnessPoint } from "./redFlags.js";
 
 const th: RedFlagThresholds = { rhrSoftDelta: 5, rhrSoftDays: 2, rhrHardDelta: 10, rhrHardDays: 3, hrvSoftSd: 1.5, hrvSoftDays: 5, softToHardDays: 7 };
 const TODAY = "2026-12-20";
@@ -67,5 +67,14 @@ describe("planRedFlagItem", () => {
   });
   it("stopItem is an open-ended red_flag item with symptom provenance", () => {
     expect(stopItem(TODAY)).toMatchObject({ kind: "health", tags: ["red_flag", "symptom"], endsOn: null, source: "system", effects: [{ type: "no_intensity", levels: ["moderate", "hard"] }] });
+  });
+});
+
+describe("redFlagFromItems", () => {
+  it("maps the active red-flag tags to a tier, hard winning over soft", () => {
+    expect(redFlagFromItems([])).toBe("none");
+    expect(redFlagFromItems([{ tags: ["injury"] }])).toBe("none");
+    expect(redFlagFromItems([{ tags: ["red_flag_soft"] }])).toBe("soft");
+    expect(redFlagFromItems([{ tags: ["red_flag_soft"] }, { tags: ["red_flag", "symptom"] }])).toBe("hard");
   });
 });

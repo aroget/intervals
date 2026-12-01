@@ -102,3 +102,10 @@ export function stopItem(today: string): NewNotebookItem {
     startsOn: today, endsOn: null, priority: 10, effects: NO_INTENSITY, tags: ["red_flag", "symptom"], source: "system",
   };
 }
+
+/** The red-flag tier implied by the active notebook items' tags (for the decision trace where the tier is not computed). */
+export function redFlagFromItems(items: Pick<NotebookItem, "tags">[]): Tier {
+  if (items.some((i) => i.tags.includes("red_flag"))) return "hard";
+  if (items.some((i) => i.tags.includes("red_flag_soft"))) return "soft";
+  return "none";
+}

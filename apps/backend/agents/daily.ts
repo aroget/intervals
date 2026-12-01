@@ -56,6 +56,7 @@ import { evaluateLoadGate } from "../data/processors/loadGate.js";
 import { computeCurrentBlockBounds } from "../data/processors/cycleTracker.js";
 import { planDailyWrite, isLocked } from "./prescriptions/decide.js";
 import { savePrescription } from "./prescriptions/save.js";
+import { buildTrace } from "./prescriptions/trace.js";
 import { prescriptionDeps, reconcileDeps } from "./prescriptions/prescriptionDeps.js";
 import { reconcileCommitted } from "./prescriptions/reconcile.js";
 import type { AthleteProfile } from "../types.js";
@@ -262,7 +263,6 @@ export async function runDailyAnalysis(
   // ── Physiological red flags (best-effort, never throws) ────────────────────
   // Writes the red-flag notebook item (if any) so later constraint composition sees it; the tier is kept for the decision trace.
   const redFlag = await runPhysioRedFlags(athleteId, logs, today);
-  void redFlag.tier;
 
   // ── Yesterday's compliance ─────────────────────────────────────────────────
   // (yesterdayStr already computed above for recovery context)
@@ -420,7 +420,25 @@ export async function runDailyAnalysis(
   const current = await rxDeps.loadRow(athleteId, today); // fresh read; not the pre-LLM snapshot
   const plan = planDailyWrite(current, constraints, { force, isToday });
 
+  const traceBase = {
+    at: now.toISOString(),
+    source: force ? "force" : "daily",
+    intent: plan.intent,
+    committed: !!current?.committedAt,
+    confirmed: !!current?.athleteConfirmedAt,
+    readiness: recovery.readiness,
+    limits: ctx.limits,
+    applied: ctx.applied,
+    plannedSession: !!ctx.plannedRequest,
+    adaptedReason: plan.reason,
+    redFlag: redFlag.tier,
+    model: MODEL,
+  };
+
   if (!plan.generate) {
+    await rxDeps
+      .recordTrace?.(athleteId, today, buildTrace({ ...traceBase, outcome: "kept", fallbackUsed: false }))
+      .catch(() => undefined);
     console.log(
       `[daily] Keeping existing prescription for ${today} (locked or future date)`,
     );
@@ -487,6 +505,7 @@ export async function runDailyAnalysis(
       rationale: workout.rationale,
       agentOutput: workout,
       modelUsed: MODEL,
+      decisionTrace: buildTrace({ ...traceBase, outcome: current ? "updated" : "inserted", fallbackUsed }),
     },
     {
       intent: plan.intent,
@@ -609,6 +628,18 @@ export async function replanWeekWorkouts(
     const current = await rxDeps.loadRow(athleteId, date);
     if (isLocked(current)) {
       console.log(`[replan] ${date} is locked (pushed or confirmed) — kept as is`);
+      await rxDeps
+        .recordTrace?.(
+          athleteId,
+          date,
+          buildTrace({
+            at: new Date().toISOString(), source: "replan", intent: "system", outcome: "kept",
+            committed: !!current?.committedAt, confirmed: !!current?.athleteConfirmedAt,
+            readiness: date === analysisDate ? recoveryContext.readiness : null,
+            limits: [], applied: [], plannedSession: false, fallbackUsed: false, adaptedReason: null, redFlag: "none", model: MODEL,
+          }),
+        )
+        .catch(() => undefined);
       // The kept session still counts for the spacing of the days that follow.
       if (current?.sport && current.intensity && current.durationMin !== null) {
         context.push({ date, sport: current.sport, durationMin: current.durationMin, intensity: current.intensity });
@@ -623,6 +654,7 @@ export async function replanWeekWorkouts(
       today: date,
     });
 
+    let fallbackUsed = false;
     const ctx = await buildAthleteContext(
       athleteId,
       date,
@@ -647,6 +679,9 @@ export async function replanWeekWorkouts(
       recentKeySessions,
       conversationContext: ctx.contextText || null,
       constraints: ctx.constraints,
+      onFallback: () => {
+        fallbackUsed = true;
+      },
     });
 
     const saved = await savePrescription(
@@ -663,6 +698,13 @@ export async function replanWeekWorkouts(
         rationale: workout.rationale,
         agentOutput: workout,
         modelUsed: MODEL,
+        decisionTrace: buildTrace({
+          at: new Date().toISOString(), source: "replan", intent: "system", outcome: current ? "updated" : "inserted",
+          committed: false, confirmed: false,
+          readiness: date === analysisDate ? recoveryContext.readiness : "moderate",
+          limits: ctx.limits, applied: ctx.applied, plannedSession: !!ctx.plannedRequest && !notes, fallbackUsed,
+          adaptedReason: null, redFlag: ctx.redFlag, model: MODEL,
+        }),
       },
       { intent: "system", source: "replan" },
     );
