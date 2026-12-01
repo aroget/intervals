@@ -47,6 +47,7 @@ export function Sidebar() {
     { href: `/${locale}/dashboard`, label: t("dashboard") },
     { href: `/${locale}/analytics`, label: t("analytics") },
     { href: `/${locale}/workout/new`, label: t("newWorkout") },
+    { href: `/${locale}/notebook`, label: t("notebook") },
     { href: `/${locale}/settings`, label: t("settings") },
   ];
 
