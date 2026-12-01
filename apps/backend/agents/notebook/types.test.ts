@@ -1,6 +1,6 @@
 // apps/backend/agents/notebook/types.test.ts
 import { describe, it, expect } from "vitest";
-import { EffectSchema, NewItemSchema, NotebookOpSchema } from "./types.js";
+import { EffectSchema, ItemPatchSchema, NewItemSchema, NotebookOpSchema } from "./types.js";
 
 describe("EffectSchema", () => {
   it("accepts the five closed effects", () => {
@@ -49,5 +49,11 @@ describe("NotebookOpSchema", () => {
   it("rejects an update with an empty patch and a non-uuid id", () => {
     expect(NotebookOpSchema.safeParse({ op: "update", id: "11111111-1111-4111-8111-111111111111", patch: {} }).success).toBe(false);
     expect(NotebookOpSchema.safeParse({ op: "resolve", id: "abc" }).success).toBe(false);
+  });
+});
+
+describe("ItemPatchSchema", () => {
+  it("carries only provided keys (no injected defaults)", () => {
+    expect(ItemPatchSchema.parse({ severity: 3 })).toEqual({ severity: 3 });
   });
 });
