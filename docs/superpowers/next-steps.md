@@ -11,7 +11,8 @@ Branch `feat/coaching-loop` (about 45 commits, not merged, not pushed). Phase 0 
 - Your uncommitted change in `apps/frontend/.../dashboard/page.tsx` is still sitting in the working tree.
 - Done 2026-12-01: duplicate `chat_summary` rows deleted (194), 2025 history imported (309 activities, 439 wellness days; activity intervals/streams not fetched).
 
-## Phase 2 — capture and visibility (write this plan next)
+## Phase 2 — capture and visibility
+Plan written (2026-12-01): `plans/2026-12-01-phase-2-capture-and-visibility.md` (11 tasks, branch `feat/phase-2-capture`). Next: execute it with subagent-driven development; the owner applies the Task 1 migration first. Original scope notes below.
 Chat tool `recordAthleteFact` replacing `saveMemory`, post-turn extractor (CAS watermark on `extracted_seq`, catch-up in the cron), summary changes, notebook-in-chat context, "What your coach knows" panel, Intervals calendar ingest (RACE/SICK/INJURED/HOLIDAY auto, NOTE as proposals; ignore the "Coach Notes"/"AI Coach Analysis" events, those are your v1), fixture evals.
 
 **Must be done before any LLM can write the notebook (carried from Phase 1 reviews):**
