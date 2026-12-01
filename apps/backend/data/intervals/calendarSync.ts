@@ -84,11 +84,16 @@ export async function syncCalendar(
   }
 
   const resolvable = plan.resolves.filter((x) => x.link.notebookId);
+  // A link whose item could not be resolved (a failed write) is kept, so the next sync retries instead of orphaning the item.
+  const settled = new Set<string>(plan.resolves.filter((x) => !x.link.notebookId).map((x) => x.link.providerEventId));
   if (resolvable.length) {
     // The athlete deleted their own marker in Intervals: that is an athlete action, so no evidence quote is required.
-    await applyNotebookOps(athleteId, resolvable.map((x) => ({ op: "resolve", id: x.link.notebookId })), opts);
+    const r = await applyNotebookOps(athleteId, resolvable.map((x) => ({ op: "resolve", id: x.link.notebookId })), opts);
+    const done = new Set([...r.applied.map((a) => a.index), ...r.rejected.filter((x) => x.reason === "not_active").map((x) => x.index)]);
+    for (const [index, x] of resolvable.entries()) if (done.has(index)) settled.add(x.link.providerEventId);
   }
   for (const { link } of plan.resolves) {
+    if (!settled.has(link.providerEventId)) continue;
     await deleteLink(athleteId, link.providerEventId);
     counts.resolved++;
   }
