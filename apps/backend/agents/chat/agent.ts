@@ -413,6 +413,8 @@ export async function runChatAgentStreaming(
     threadId: string;
     userMessage: string;
     attachment?: ChatAttachment;
+    /** Deterministic safety guidance (e.g. a symptom check-in), rendered as one extra system message before the user message. */
+    safetyNote?: string;
   },
   onChunk: (text: string) => void,
   onStatus: (text: string) => void = () => {},
@@ -426,6 +428,7 @@ export async function runChatAgentStreaming(
     threadId,
     userMessage,
     attachment,
+    safetyNote,
   } = params;
   const turnStartedAt = new Date();
 
@@ -487,6 +490,7 @@ export async function runChatAgentStreaming(
     userMessage,
     attachment,
   );
+  if (safetyNote) messages.push({ role: "system", content: safetyNote });
   messages.push({ role: "user", content: userContent });
 
   const tools = [

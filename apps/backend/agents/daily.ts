@@ -44,6 +44,7 @@ import {
   type TrainingQualityResult,
 } from "../data/processors/trainingQuality.js";
 import { runRecoveryAgent } from "./recovery/agent.js";
+import { runPhysioRedFlags } from "./safety/redFlagRunner.js";
 import { loadWeekSoFar } from "./weekContext.js";
 import { runCoachAgent } from "./coach/agent.js";
 import { embed } from "./llm/adapter.js";
@@ -260,6 +261,11 @@ export async function runDailyAnalysis(
       model_used: MODEL,
     });
   }
+
+  // ── Physiological red flags (best-effort, never throws) ────────────────────
+  // Writes the red-flag notebook item (if any) so later constraint composition sees it; the tier is kept for the decision trace.
+  const redFlag = await runPhysioRedFlags(athleteId, logs, today);
+  void redFlag.tier;
 
   // ── Yesterday's compliance ─────────────────────────────────────────────────
   // (yesterdayStr already computed above for recovery context)
