@@ -27,7 +27,7 @@ export interface RejectedOp {
 const PAST_LIMIT_DAYS = 400;
 const FUTURE_LIMIT_DAYS = 800;
 
-const normText = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+const normText = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 
 function datesSane(startsOn: string | null | undefined, endsOn: string | null | undefined, today: string): boolean {
   const lo = addDays(today, -PAST_LIMIT_DAYS);
@@ -58,18 +58,44 @@ function evidenceQuoted(evidence: string | null | undefined, messages: string[])
   return messages.some((m) => ` ${squash(m)} `.includes(` ${needle} `));
 }
 
+// Words that carry no identity (English + German). Evidence must share a *content* word with the item it relaxes.
+const STOPWORDS = new Set(
+  ("the and for with that this have has had was were are not but from they them then than into onto over under about just very much more most some any all can could would should will may might must our your their his her its mine also been being does did done doing get got gets going goes went make made like want wanted need needed feel feels felt now today tomorrow yesterday week weeks day days " +
+    "der die das und ist sind war waren nicht aber mit von für auf aus bei nach nur noch schon sehr mehr wieder heute morgen gestern woche tage tag ich mein meine meinem meinen mir mich wir sie ihr ein eine einen einem einer eines hab habe hat haben kann können muss will wollen")
+    .split(" "),
+);
+const contentWords = (s: string) => new Set(normText(s).split(" ").filter((w) => w.length >= 3 && !STOPWORDS.has(w)));
+
+/** The quote must be about this item: it shares at least one content word with the item's own text. */
+export function evidenceTiedToItem(
+  evidence: string | null | undefined,
+  item: Pick<NotebookItem, "summary" | "tags" | "sport" | "subtype">,
+): boolean {
+  if (!evidence) return false;
+  const have = contentWords([item.summary, item.tags.join(" "), item.sport ?? "", item.subtype ?? ""].join(" "));
+  for (const w of contentWords(evidence)) if (have.has(w)) return true;
+  return false;
+}
+
+/** A quote that really is in an athlete message AND is about the item. */
+const evidenceOk = (evidence: string | null | undefined, messages: string[], item: NotebookItem) =>
+  evidenceQuoted(evidence, messages) && evidenceTiedToItem(evidence, item);
+
 const RESTRICTIVE_EFFECTS = new Set(["unavailable", "max_duration", "no_intensity", "avoid_sport"]);
 
 /**
  * Items whose loosening could put the athlete at risk. Mirrors what resolveDayEffects acts on regardless of `kind`:
  * health-like (kind health, pain/illness subtype, illness tag) AND (significant severity, worsening trend, or a restrictive effect).
  */
+export function isHealthLike(item: { kind: string; subtype?: string | null; tags?: string[] }): boolean {
+  return item.kind === "health" || item.subtype === "pain" || item.subtype === "illness" || (item.tags ?? []).includes("illness");
+}
+
 export function isSafetyProtected(
   item: Pick<NotebookItem, "kind" | "subtype" | "tags" | "severity" | "trend" | "effects">,
   evidenceMinSeverity: number,
 ): boolean {
-  const healthLike = item.kind === "health" || item.subtype === "pain" || item.subtype === "illness" || item.tags.includes("illness");
-  if (!healthLike) return false;
+  if (!isHealthLike(item)) return false;
   return (item.severity ?? 0) >= evidenceMinSeverity || item.trend === "worse" || item.effects.some((e) => RESTRICTIVE_EFFECTS.has(e.type));
 }
 
@@ -98,24 +124,26 @@ export function planNotebookOps(
 
     if (op.op === "add") {
       const it = ctx.actor === "llm" && isLlmSource(op.item.source) ? op.item : ctx.actor === "llm" ? { ...op.item, source: "chat" as const } : op.item;
+      // An LLM-added health item with no severity would never be gated: give it the evidence threshold.
+      const withSeverity = ctx.actor === "llm" && isHealthLike(it) && it.severity == null ? { ...it, severity: ctx.evidenceMinSeverity } : it;
       if (!datesSane(it.startsOn, it.endsOn, ctx.today)) {
         rejected.push({ index, reason: "bad_dates" });
         return;
       }
-      const text = normText(it.summary);
-      const dupExisting = existing.find(
-        (e) => e.status === "active" && e.kind === it.kind && normText(e.summary) === text && overlaps(e.startsOn, e.endsOn, it.startsOn, it.endsOn),
+      const text = normText(withSeverity.summary);
+      const dupExisting = [...working.values()].find(
+        (e) => e.status === "active" && e.kind === withSeverity.kind && normText(e.summary) === text && overlaps(e.startsOn, e.endsOn, withSeverity.startsOn, withSeverity.endsOn),
       );
       if (dupExisting) {
         rejected.push({ index, reason: "duplicate", existingId: dupExisting.id });
         return;
       }
-      if (batchAdds.some((b) => b.kind === it.kind && normText(b.summary) === text && overlaps(b.startsOn, b.endsOn, it.startsOn, it.endsOn))) {
+      if (batchAdds.some((b) => b.kind === withSeverity.kind && normText(b.summary) === text && overlaps(b.startsOn, b.endsOn, withSeverity.startsOn, withSeverity.endsOn))) {
         rejected.push({ index, reason: "duplicate" });
         return;
       }
-      batchAdds.push(it);
-      changes.push({ index, change: { type: "insert", item: it } });
+      batchAdds.push(withSeverity);
+      changes.push({ index, change: { type: "insert", item: withSeverity } });
       return;
     }
 
@@ -153,7 +181,7 @@ export function planNotebookOps(
           patch.endsOn !== undefined ||
           (patch.startsOn !== undefined && patch.startsOn !== target.startsOn) ||
           (patch.severity !== undefined && (patch.severity ?? 0) < gateSeverity);
-        if (touchesSafety && !evidenceQuoted(patch.evidence, ctx.athleteMessages)) {
+        if (touchesSafety && !evidenceOk(patch.evidence, ctx.athleteMessages, original)) {
           rejected.push({ index, reason: "evidence_required" });
           return;
         }
@@ -167,7 +195,7 @@ export function planNotebookOps(
     const resolveSeverity = Math.max(original.severity ?? 0, target.severity ?? 0);
     const protectedItem =
       isSafetyProtected(original, ctx.evidenceMinSeverity) || isSafetyProtected({ ...target, severity: resolveSeverity }, ctx.evidenceMinSeverity);
-    if (ctx.actor === "llm" && protectedItem && !evidenceQuoted(op.evidence, ctx.athleteMessages)) {
+    if (ctx.actor === "llm" && protectedItem && !evidenceOk(op.evidence, ctx.athleteMessages, original)) {
       rejected.push({ index, reason: "evidence_required" });
       return;
     }

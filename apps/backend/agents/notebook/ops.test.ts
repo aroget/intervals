@@ -1,6 +1,6 @@
 // apps/backend/agents/notebook/ops.test.ts
 import { describe, it, expect } from "vitest";
-import { planNotebookOps, expiredItemIds, type OpsContext } from "./ops.js";
+import { planNotebookOps, expiredItemIds, evidenceTiedToItem, isHealthLike, type OpsContext } from "./ops.js";
 import type { NotebookItem } from "./types.js";
 
 const ID1 = "11111111-1111-4111-8111-111111111111";
@@ -55,7 +55,7 @@ describe("planNotebookOps: update", () => {
     expect(planNotebookOps([item({})], [{ op: "update", id: ID1, patch: { endsOn: "2026-12-01" } }], ctx).rejected[0].reason).toBe("bad_dates");
   });
   it("blocks an LLM from loosening a significant health item without evidence, but allows the athlete UI", () => {
-    const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null, effects: [{ type: "no_intensity", levels: ["hard"] }] });
+    const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null, summary: "Left knee pain", effects: [{ type: "no_intensity", levels: ["hard"] }] });
     const loosen = { op: "update", id: ID1, patch: { effects: [], severity: 1 } };
     expect(planNotebookOps([knee], [loosen], ctx).rejected[0].reason).toBe("evidence_required");
     expect(planNotebookOps([knee], [loosen], { ...ctx, actor: "athlete_ui" }).changes).toHaveLength(1);
@@ -68,7 +68,7 @@ describe("planNotebookOps: update", () => {
 });
 
 describe("planNotebookOps: resolve", () => {
-  const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null });
+  const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null, summary: "Left knee pain" });
   it("requires verbatim athlete evidence to resolve a significant health item (LLM)", () => {
     expect(planNotebookOps([knee], [{ op: "resolve", id: ID1 }], ctx).rejected[0].reason).toBe("evidence_required");
     expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: "feeling great" }], ctx).rejected[0].reason).toBe("evidence_required");
@@ -104,7 +104,7 @@ describe("expiredItemIds", () => {
 });
 
 describe("hardening: evidence quoting", () => {
-  const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null });
+  const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null, summary: "Left knee pain" });
   const msgs = (m: string[]) => ({ ...ctx, athleteMessages: m });
   it("rejects short or single-word evidence and partial-word matches", () => {
     for (const ev of ["a", "no", "my", "fine"]) {
@@ -148,7 +148,7 @@ describe("hardening: startsOn, date window, batch staleness, source", () => {
     expect(r2.rejected[0]).toMatchObject({ index: 1, reason: "bad_dates" });
   });
   it("uses max(original, working) severity so a split loosening cannot dodge the gate", () => {
-    const knee = item({ kind: "health", severity: 6, endsOn: null, effects: [{ type: "no_intensity", levels: ["hard"] }] });
+    const knee = item({ kind: "health", severity: 6, endsOn: null, summary: "Left knee pain", effects: [{ type: "no_intensity", levels: ["hard"] }] });
     const r = planNotebookOps([knee], [
       { op: "update", id: ID1, patch: { severity: 1, evidence: "my knee is fine now" } },
       { op: "update", id: ID1, patch: { effects: [] } },
@@ -195,5 +195,69 @@ describe("safety protection beyond kind==='health'", () => {
     const trip = item({ kind: "constraint", subtype: "travel", effects: [{ type: "max_duration", minutes: 45 }] });
     expect(planNotebookOps([trip], [resolve], ctx).changes).toHaveLength(1);
     expect(planNotebookOps([trip], [{ op: "update", id: ID1, patch: { tags: [] } }], ctx).changes).toHaveLength(1);
+  });
+});
+
+describe("phase 2 hardening", () => {
+  const kneeItem = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null, summary: "Left knee pain" });
+
+  it("ties resolve evidence to the item: a genuine quote about something else is rejected", () => {
+    const msgs = { ...ctx, athleteMessages: ["the weather is lovely and I feel great today"] };
+    const r = planNotebookOps([kneeItem], [{ op: "resolve", id: ID1, evidence: "I feel great today" }], msgs);
+    expect(r.rejected[0]?.reason).toBe("evidence_required");
+  });
+  it("accepts a quote that shares a content word with the item", () => {
+    const r = planNotebookOps([kneeItem], [{ op: "resolve", id: ID1, evidence: "my knee is fine now" }], ctx);
+    expect(r.rejected).toEqual([]);
+    expect(r.changes).toHaveLength(1);
+  });
+  it("applies the same tie to loosening updates", () => {
+    const msgs = { ...ctx, athleteMessages: ["the weather is lovely and I feel great today"] };
+    const op = { op: "update", id: ID1, patch: { severity: 1, evidence: "I feel great today" } };
+    expect(planNotebookOps([kneeItem], [op], msgs).rejected[0]?.reason).toBe("evidence_required");
+  });
+  it("defaults the severity of an LLM-added health item so later loosening is gated; the athlete's own value is kept", () => {
+    const op = add({ kind: "health", subtype: "pain", summary: "Sore calf", startsOn: "2026-12-01", endsOn: null });
+    const llm = planNotebookOps([], [op], ctx);
+    expect(llm.changes[0].change).toMatchObject({ type: "insert", item: { severity: 4 } });
+    const ui = planNotebookOps([], [op], { ...ctx, actor: "athlete_ui" });
+    const inserted = ui.changes[0].change as { type: "insert"; item: { severity?: number | null } };
+    expect(inserted.item.severity ?? null).toBeNull();
+  });
+  it("does not add a severity to non-health LLM items", () => {
+    const llm = planNotebookOps([], [add({})], ctx);
+    const inserted = llm.changes[0].change as { type: "insert"; item: { severity?: number | null } };
+    expect(inserted.item.severity ?? null).toBeNull();
+  });
+  it("dedupes an add against an item renamed earlier in the same batch", () => {
+    const existing = [item({ summary: "Away for work", startsOn: "2026-12-03", endsOn: "2026-12-05" })];
+    const ops = [
+      { op: "update", id: ID1, patch: { summary: "Conference trip" } },
+      add({ summary: "conference trip", startsOn: "2026-12-04", endsOn: "2026-12-04" }),
+    ];
+    const r = planNotebookOps(existing, ops, ctx);
+    expect(r.rejected).toMatchObject([{ index: 1, reason: "duplicate", existingId: ID1 }]);
+  });
+  it("treats punctuation as a word break when comparing text", () => {
+    const existing = [item({ kind: "health", summary: "Knee pain", startsOn: "2026-12-03", endsOn: "2026-12-05" })];
+    const r = planNotebookOps(existing, [add({ kind: "health", summary: "knee-pain", startsOn: "2026-12-03", endsOn: "2026-12-05" })], ctx);
+    expect(r.rejected[0]?.reason).toBe("duplicate");
+  });
+});
+
+describe("evidenceTiedToItem / isHealthLike", () => {
+  const base = { summary: "Left knee pain", tags: ["running"], sport: "run" as const, subtype: "pain" as const };
+  it("matches on a shared content word, ignoring stopwords and short words", () => {
+    expect(evidenceTiedToItem("my knee is fine now", base)).toBe(true);
+    expect(evidenceTiedToItem("running feels normal again", base)).toBe(true);
+    expect(evidenceTiedToItem("the and with that this", base)).toBe(false);
+    expect(evidenceTiedToItem("I feel great today", base)).toBe(false);
+    expect(evidenceTiedToItem(null, base)).toBe(false);
+  });
+  it("detects health-like items", () => {
+    expect(isHealthLike({ kind: "health" })).toBe(true);
+    expect(isHealthLike({ kind: "constraint", subtype: "pain" })).toBe(true);
+    expect(isHealthLike({ kind: "event", tags: ["illness"] })).toBe(true);
+    expect(isHealthLike({ kind: "preference" })).toBe(false);
   });
 });

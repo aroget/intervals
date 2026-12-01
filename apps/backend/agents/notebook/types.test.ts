@@ -57,3 +57,12 @@ describe("ItemPatchSchema", () => {
     expect(ItemPatchSchema.parse({ severity: 3 })).toEqual({ severity: 3 });
   });
 });
+
+describe("NewItemSchema.sourceMessageAt", () => {
+  const base = { kind: "constraint", summary: "Away for work", startsOn: "2026-12-03", endsOn: "2026-12-05" };
+  it("must be an ISO datetime when present", () => {
+    expect(NewItemSchema.safeParse({ ...base, sourceMessageAt: "yesterday" }).success).toBe(false);
+    expect(NewItemSchema.safeParse({ ...base, sourceMessageAt: "2026-12-01T10:00:00+00:00" }).success).toBe(true);
+    expect(NewItemSchema.safeParse({ ...base, sourceMessageAt: null }).success).toBe(true);
+  });
+});

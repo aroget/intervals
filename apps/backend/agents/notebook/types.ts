@@ -42,7 +42,7 @@ const itemFields = {
   evidence: z.string().trim().max(500).nullable().optional(),
   source: z.enum(NOTEBOOK_SOURCES).default("chat"),
   sourceThreadId: z.string().uuid().nullable().optional(),
-  sourceMessageAt: z.string().nullable().optional(),
+  sourceMessageAt: z.iso.datetime({ offset: true }).nullable().optional(),
 };
 export const NewItemSchema = z.object(itemFields);
 export type NewNotebookItem = z.infer<typeof NewItemSchema>;
