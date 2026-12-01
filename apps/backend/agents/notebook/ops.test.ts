@@ -165,3 +165,35 @@ describe("hardening: startsOn, date window, batch staleness, source", () => {
     expect(planNotebookOps([], [add({ source: "ui" })], { ...ctx, actor: "athlete_ui" }).changes[0].change).toMatchObject({ item: { source: "ui" } });
   });
 });
+
+describe("safety protection beyond kind==='health'", () => {
+  const ui = { ...ctx, actor: "athlete_ui" as const };
+  const resolve = { op: "resolve", id: ID1 };
+  const expectGated = (items: NotebookItem[], op: Record<string, unknown>) => {
+    expect(planNotebookOps(items, [op], ctx).rejected[0]?.reason).toBe("evidence_required");
+    expect(planNotebookOps(items, [op], ui).changes).toHaveLength(1);
+  };
+  it("gates resolving a constraint with pain subtype and high severity", () => {
+    expectGated([item({ kind: "constraint", subtype: "pain", severity: 8 })], resolve);
+  });
+  it("gates resolving a health item with null severity that carries a restrictive effect", () => {
+    expectGated([item({ kind: "health", severity: null, effects: [{ type: "no_intensity", levels: ["hard"] }] })], resolve);
+  });
+  it("gates resolving a low-severity pain item whose trend is worse", () => {
+    expectGated([item({ kind: "health", subtype: "pain", severity: 3, trend: "worse" })], resolve);
+  });
+  it("gates clearing tags on an illness-tagged item (removes the return ramp)", () => {
+    const sick = item({ kind: "constraint", tags: ["illness"], severity: 5, effects: [{ type: "unavailable" }] });
+    expectGated([sick], { op: "update", id: ID1, patch: { tags: [] } });
+  });
+  it("gates trend and summary changes on a protected item", () => {
+    const knee = item({ kind: "health", subtype: "pain", severity: 6, endsOn: null });
+    expectGated([knee], { op: "update", id: ID1, patch: { trend: "better" } });
+    expectGated([knee], { op: "update", id: ID1, patch: { summary: "Knee is great" } });
+  });
+  it("does not gate an ordinary travel constraint with a max_duration effect", () => {
+    const trip = item({ kind: "constraint", subtype: "travel", effects: [{ type: "max_duration", minutes: 45 }] });
+    expect(planNotebookOps([trip], [resolve], ctx).changes).toHaveLength(1);
+    expect(planNotebookOps([trip], [{ op: "update", id: ID1, patch: { tags: [] } }], ctx).changes).toHaveLength(1);
+  });
+});

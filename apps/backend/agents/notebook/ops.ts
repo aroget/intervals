@@ -58,6 +58,21 @@ function evidenceQuoted(evidence: string | null | undefined, messages: string[])
   return messages.some((m) => ` ${squash(m)} `.includes(` ${needle} `));
 }
 
+const RESTRICTIVE_EFFECTS = new Set(["unavailable", "max_duration", "no_intensity", "avoid_sport"]);
+
+/**
+ * Items whose loosening could put the athlete at risk. Mirrors what resolveDayEffects acts on regardless of `kind`:
+ * health-like (kind health, pain/illness subtype, illness tag) AND (significant severity, worsening trend, or a restrictive effect).
+ */
+export function isSafetyProtected(
+  item: Pick<NotebookItem, "kind" | "subtype" | "tags" | "severity" | "trend" | "effects">,
+  evidenceMinSeverity: number,
+): boolean {
+  const healthLike = item.kind === "health" || item.subtype === "pain" || item.subtype === "illness" || item.tags.includes("illness");
+  if (!healthLike) return false;
+  return (item.severity ?? 0) >= evidenceMinSeverity || item.trend === "worse" || item.effects.some((e) => RESTRICTIVE_EFFECTS.has(e.type));
+}
+
 const isLlmSource = (s: string | undefined) => s === "chat" || s === "extractor";
 
 export function planNotebookOps(
@@ -126,9 +141,15 @@ export function planNotebookOps(
         return;
       }
       const gateSeverity = Math.max(original.severity ?? 0, target.severity ?? 0);
-      if (ctx.actor === "llm" && target.kind === "health" && gateSeverity >= ctx.evidenceMinSeverity) {
+      if (
+        ctx.actor === "llm" &&
+        (isSafetyProtected(original, ctx.evidenceMinSeverity) || isSafetyProtected({ ...target, severity: gateSeverity }, ctx.evidenceMinSeverity))
+      ) {
         const touchesSafety =
           patch.effects !== undefined ||
+          patch.tags !== undefined ||
+          patch.trend !== undefined ||
+          patch.summary !== undefined ||
           patch.endsOn !== undefined ||
           (patch.startsOn !== undefined && patch.startsOn !== target.startsOn) ||
           (patch.severity !== undefined && (patch.severity ?? 0) < gateSeverity);
@@ -144,7 +165,9 @@ export function planNotebookOps(
 
     // resolve
     const resolveSeverity = Math.max(original.severity ?? 0, target.severity ?? 0);
-    if (ctx.actor === "llm" && target.kind === "health" && resolveSeverity >= ctx.evidenceMinSeverity && !evidenceQuoted(op.evidence, ctx.athleteMessages)) {
+    const protectedItem =
+      isSafetyProtected(original, ctx.evidenceMinSeverity) || isSafetyProtected({ ...target, severity: resolveSeverity }, ctx.evidenceMinSeverity);
+    if (ctx.actor === "llm" && protectedItem && !evidenceQuoted(op.evidence, ctx.athleteMessages)) {
       rejected.push({ index, reason: "evidence_required" });
       return;
     }
