@@ -109,7 +109,7 @@ export async function runDailyAnalysis(
   console.log(`[daily] Running analysis for ${athleteId} on ${today}`);
 
   // Idempotency check — check both tables independently
-  const [existingAnalysis, { data: existingWorkout }] = await Promise.all([
+  let [existingAnalysis, { data: existingWorkout }] = await Promise.all([
     loadDailyAnalysis(athleteId, today),
     db
       .from("prescribed_workouts")
@@ -133,6 +133,8 @@ export async function runDailyAnalysis(
     // Never delete prescription rows: a locked (pushed/confirmed) workout must survive a force run.
     if (existingAnalysis) {
       await db.from("daily_analyses").delete().eq("id", existingAnalysis.id);
+      // Forget the deleted row so the recovery analysis is regenerated and stored again, not reused and lost.
+      existingAnalysis = null;
     }
   }
 
@@ -589,6 +591,11 @@ export async function replanWeekWorkouts(
   }[] = [];
 
   for (const date of dates) {
+    // A pushed or chat-confirmed day is never changed by a replan: skip it before spending an LLM call.
+    if (isLocked(await rxDeps.loadRow(athleteId, date))) {
+      console.log(`[replan] ${date} is locked (pushed or confirmed) — kept as is`);
+      continue;
+    }
     const metrics = buildComputedMetrics({
       logs,
       activities,
