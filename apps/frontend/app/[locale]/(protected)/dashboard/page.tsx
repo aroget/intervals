@@ -787,7 +787,7 @@ export default function DashboardPage() {
                 </div>
 
                 {/* Sleep hours or Sleep Score */}
-                <div className="space-y-1 text-center">
+                {/* <div className="space-y-1 text-center">
                   <p className="text-[10px] font-semibold tracking-[0.12em] uppercase text-muted">
                     {today.sleep_hours != null
                       ? t("health.sleep")
@@ -823,7 +823,7 @@ export default function DashboardPage() {
                       score {today.sleep_score}/100
                     </p>
                   )}
-                </div>
+                </div> */}
 
                 {/* Sleep Score (separate column when sleep_hours is available) */}
                 {today.sleep_hours != null && (
@@ -846,11 +846,11 @@ export default function DashboardPage() {
                         )}
                       </span>
                     </div>
-                    {today.sleep_quality && (
+                    {/* {today.sleep_quality && (
                       <p className="text-xs text-muted capitalize">
                         {today.sleep_quality}
                       </p>
-                    )}
+                    )} */}
                   </div>
                 )}
 
