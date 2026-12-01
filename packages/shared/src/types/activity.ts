@@ -23,6 +23,10 @@ export interface Activity {
   average_temp: number | null;
   athleteComments: string | null; // athlete's post-session notes
   rpe: number | null; // 1–10 athlete-reported RPE (Intervals.icu "feel")
+  feel?: number | null; // Intervals.icu 1–5 feel
+  sessionRpe?: number | null;
+  icuChatId?: string | null;
+  pairedEventId?: string | null; // calendar event id this activity was paired to
   sessionType: string | null; // key | endurance | recovery | rest (inferred from prescription or TSS)
   executionTag: string | null; // as_prescribed | harder_than_prescribed | easier_than_prescribed | unplanned | missed_prescription — deterministic, set by daily.ts
   reflectionNote: string | null; // athlete's own words on how the session went, captured via chat's saveWorkoutReflection tool

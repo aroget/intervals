@@ -164,7 +164,11 @@ export interface IntervalsActivity {
   gap: number | null; // Grade Adjusted Pace (m/s)
   decoupling: number | null; // aerobic decoupling (%)
   icu_rpe: number | null; // RPE 1–10 (Intervals.icu "feel" field)
-  athlete_comment: string | null; // athlete's post-session notes
+  feel: number | null; // Intervals.icu 1–5 "feel" (separate from icu_rpe)
+  session_rpe: number | null;
+  icu_chat_id: number | string | null; // present when the activity has a chat thread
+  paired_event_id: number | string | null; // calendar event this activity was paired to
+  description: string | null;
   pace_load: number | null; // custom metric: pace * duration
   hr_load: number | null; // custom metric: avg_hr * duration
   power_load: number | null; // custom metric: avg_power * duration
@@ -237,7 +241,7 @@ export async function fetchActivities(
 ): Promise<IntervalsActivity[]> {
   const { athleteId } = getCredentials();
   return request<IntervalsActivity[]>(
-    `/athlete/${athleteId}/activities?oldest=${oldest}&newest=${newest}&cols=id,start_date_local,name,type,moving_time,distance,total_elevation_gain,average_heartrate,max_heartrate,average_watts,normalized_power,icu_training_load,icu_intensity,icu_atl,icu_ctl,icu_joules,icu_average_watts,gap,decoupling,icu_rpe,pace_load,hr_load,power_load,icu_efficiency_factor,average_temp`,
+    `/athlete/${athleteId}/activities?oldest=${oldest}&newest=${newest}&cols=id,start_date_local,name,type,moving_time,distance,total_elevation_gain,average_heartrate,max_heartrate,average_watts,normalized_power,icu_training_load,icu_intensity,icu_atl,icu_ctl,icu_joules,icu_average_watts,gap,decoupling,icu_rpe,pace_load,hr_load,power_load,icu_efficiency_factor,average_temp,feel,session_rpe,icu_chat_id,paired_event_id,description`,
   );
 }
 

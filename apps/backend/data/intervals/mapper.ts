@@ -40,7 +40,11 @@ export function toActivityRow(a: IntervalsActivity, athleteId: string) {
     power_load: a.power_load,
     efficiency_factor: a.icu_efficiency_factor,
     rpe: a.icu_rpe,
-    athlete_comments: a.athlete_comment,
+    feel: a.feel ?? null,
+    session_rpe: a.session_rpe ?? null,
+    icu_chat_id: a.icu_chat_id != null ? String(a.icu_chat_id) : null,
+    paired_event_id: a.paired_event_id != null ? String(a.paired_event_id) : null,
+    notes: a.description ?? null,
     raw_data: a,
   };
 }
@@ -71,6 +75,10 @@ export function fromActivityRow(r: any): Activity {
     notes: r.notes,
     average_temp: r.average_temp ?? null,
     rpe: r.rpe ?? null,
+    feel: r.feel ?? null,
+    sessionRpe: r.session_rpe ?? null,
+    icuChatId: r.icu_chat_id ?? null,
+    pairedEventId: r.paired_event_id ?? null,
     athleteComments: r.athlete_comments ?? null,
     sessionType: r.session_type ?? null,
     executionTag: r.execution_tag ?? null,
