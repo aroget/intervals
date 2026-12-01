@@ -12,6 +12,7 @@ import {
 } from "./prompt.js";
 import { extractActionItems, createActionItemsChunkFilter } from "./actionItems.js";
 import { getThreadContext } from "./contextWindow.js";
+import { shouldRefreshThreadSummary, MAX_SUMMARY_MESSAGES } from "./summaryPolicy.js";
 import { getWellnessWindow } from "../tools/getWellnessWindow.js";
 import { getWorkoutHistory } from "../tools/getWorkoutHistory.js";
 import { getActivityIntervals } from "../tools/getActivityIntervals.js";
@@ -42,7 +43,6 @@ import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 import type { AgentTool, Message, UserContent } from "../llm/types.js";
 
 /** How many messages in a thread before we summarize and store it. */
-const SUMMARIZE_THRESHOLD = 20;
 
 export interface ChatAttachment {
   type: "image" | "csv";
@@ -325,26 +325,31 @@ async function summarizeThreadIfNeeded(
   athleteId: string,
   messageCount: number,
 ): Promise<void> {
-  if (messageCount < SUMMARIZE_THRESHOLD) return;
-
-  // Only summarize if we haven't already stored a summary for this thread
+  // PostgREST jsonb containment (.contains) — the previous `.eq("metadata->>'thread_id'", …)`
+  // quoted key was invalid, so the "already summarised" check never matched.
   const { data: existing } = await db
     .from("agent_memories")
-    .select("id")
+    .select("id, metadata")
     .eq("athlete_id", athleteId)
-    .eq("metadata->>'thread_id'", threadId)
+    .eq("memory_type", "chat_summary")
+    .contains("metadata", { thread_id: threadId })
+    .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
 
-  if (existing) return;
+  const lastCount = existing
+    ? ((existing.metadata as { message_count?: number } | null)?.message_count ?? 0)
+    : null;
+  if (!shouldRefreshThreadSummary(messageCount, lastCount)) return;
 
-  const { data: messages } = await db
+  const { data: recent } = await db
     .from("chat_messages")
     .select("role, content")
     .eq("thread_id", threadId)
-    .order("created_at", { ascending: true });
-
-  if (!messages?.length) return;
+    .order("created_at", { ascending: false })
+    .limit(MAX_SUMMARY_MESSAGES);
+  const messages = (recent ?? []).slice().reverse();
+  if (!messages.length) return;
 
   const transcript = (messages as { role: string; content: string }[])
     .map((m) => `${m.role === "user" ? "Athlete" : "Coach"}: ${m.content}`)
@@ -357,22 +362,24 @@ async function summarizeThreadIfNeeded(
         content:
           "You summarize coaching conversations. Extract key facts: what the athlete reported, what the coach advised, any decisions made, notable trends discussed. Be concise (3-6 sentences). Output plain text only.",
       },
-      {
-        role: "user",
-        content: `Summarize this coaching conversation:\n\n${transcript}`,
-      },
+      { role: "user", content: `Summarize this coaching conversation:\n\n${transcript}` },
     ],
     { temperature: 0.2 },
   );
 
   const embedding = await embed(summary);
-  await db.from("agent_memories").insert({
-    athlete_id: athleteId,
-    memory_type: "chat_summary",
-    content: summary,
-    embedding,
-    metadata: { thread_id: threadId, message_count: messageCount },
-  });
+  const metadata = { thread_id: threadId, message_count: messageCount };
+  if (existing) {
+    await db.from("agent_memories").update({ content: summary, embedding, metadata }).eq("id", existing.id);
+  } else {
+    await db.from("agent_memories").insert({
+      athlete_id: athleteId,
+      memory_type: "chat_summary",
+      content: summary,
+      embedding,
+      metadata,
+    });
+  }
 }
 
 /**
