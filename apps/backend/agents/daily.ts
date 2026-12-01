@@ -109,7 +109,7 @@ export async function runDailyAnalysis(
   console.log(`[daily] Running analysis for ${athleteId} on ${today}`);
 
   // Idempotency check — check both tables independently
-  let [existingAnalysis, { data: existingWorkout }] = await Promise.all([
+  const [loadedAnalysis, { data: existingWorkout }] = await Promise.all([
     loadDailyAnalysis(athleteId, today),
     db
       .from("prescribed_workouts")
@@ -118,6 +118,8 @@ export async function runDailyAnalysis(
       .eq("workout_date", today)
       .single(),
   ]);
+
+  let existingAnalysis = loadedAnalysis;
 
   if (!force && existingAnalysis) {
     console.log(
@@ -576,7 +578,9 @@ export async function replanWeekWorkouts(
 
   // Nothing is deleted: locked (pushed/confirmed) days are skipped by the single write path.
   const rxDeps = prescriptionDeps();
-  const constraints = constraintsFromReadiness(recoveryContext.readiness);
+  // Today's readiness only constrains today; other days have no readiness-based limit (notebook effects arrive in Phase 3b).
+  const analysisDate = latestAnalysis?.analysisDate ?? null;
+  const constraintsFor = (date: string) => constraintsFromReadiness(date === analysisDate ? recoveryContext.readiness : "moderate");
   let skipped = 0;
 
   // Fetched once and reused every iteration — it's about the athlete's
@@ -589,11 +593,18 @@ export async function replanWeekWorkouts(
     durationMin: number;
     intensity: string;
   }[] = [];
+  // What the coach sees as "the week so far": planned days plus locked days that were kept.
+  const context: typeof planned = [];
 
   for (const date of dates) {
     // A pushed or chat-confirmed day is never changed by a replan: skip it before spending an LLM call.
-    if (isLocked(await rxDeps.loadRow(athleteId, date))) {
+    const current = await rxDeps.loadRow(athleteId, date);
+    if (isLocked(current)) {
       console.log(`[replan] ${date} is locked (pushed or confirmed) — kept as is`);
+      // The kept session still counts for the spacing of the days that follow.
+      if (current?.sport && current.intensity && current.durationMin !== null) {
+        context.push({ date, sport: current.sport, durationMin: current.durationMin, intensity: current.intensity });
+      }
       continue;
     }
     const metrics = buildComputedMetrics({
@@ -611,14 +622,14 @@ export async function replanWeekWorkouts(
       recentActivities: activities.slice(-14),
       today: date,
       userRequest: notes ? { notes } : undefined,
-      upcomingWorkouts: planned.map((p) => ({
+      upcomingWorkouts: context.map((p) => ({
         date: p.date,
         sport: p.sport,
         durationMin: p.durationMin,
         intensity: p.intensity,
       })),
       recentKeySessions,
-      constraints,
+      constraints: constraintsFor(date),
     });
 
     const saved = await savePrescription(
@@ -647,12 +658,14 @@ export async function replanWeekWorkouts(
       `[replan] ${date}: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,
     );
 
-    planned.push({
+    const day = {
       date,
       sport: workout.sport,
       durationMin: workout.durationMin,
       intensity: workout.intensity,
-    });
+    };
+    planned.push(day);
+    context.push(day);
   }
 
   if (skipped) console.log(`[replan] Kept ${skipped} locked day(s) unchanged`);

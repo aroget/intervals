@@ -137,7 +137,8 @@ workout.post("/:athleteId/push", async (c) => {
           agentOutput: w,
           modelUsed: undefined,
         },
-        { intent: "athlete", source: "push" },
+        // Keep a chat confirmation if the row already had one: a failed push must not silently unlock it.
+        { intent: "athlete", source: "push", confirmed: !!existing?.athleteConfirmedAt },
       );
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);

@@ -23,7 +23,7 @@ const contentColumns = (c: PrescriptionContent) => ({
 export function prescriptionDeps(): PrescriptionDeps {
   return {
     async loadRow(athleteId, date): Promise<ExistingRx | null> {
-      const { data, error } = await db.from("prescribed_workouts").select("committed_at, athlete_confirmed_at, provider_event_id, sport, duration_min, intensity").eq("athlete_id", athleteId).eq("workout_date", date).maybeSingle();
+      const { data, error } = await db.from("prescribed_workouts").select("*").eq("athlete_id", athleteId).eq("workout_date", date).maybeSingle();
       if (error) throw new Error(`prescription load: ${error.message}`);
       if (!data) return null;
       return {
