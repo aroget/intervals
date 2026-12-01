@@ -1,0 +1,55 @@
+// apps/backend/settings/thresholds.test.ts
+import { describe, it, expect } from "vitest";
+import { resolveThreshold, thresholdValue, DEFAULT_SETTINGS } from "./thresholds.js";
+
+describe("resolveThreshold", () => {
+  it("falls back to the global default", () => {
+    expect(resolveThreshold("notebook.excused_days_checkin", DEFAULT_SETTINGS)).toEqual({ value: 7, source: "default" });
+  });
+
+  it("uses the level default when the level defines one", () => {
+    const beginner = resolveThreshold("notebook.excused_days_checkin", { level: "beginner" });
+    const advanced = resolveThreshold("notebook.excused_days_checkin", { level: "advanced" });
+    expect(beginner).toEqual({ value: 5, source: "level" });
+    expect(advanced).toEqual({ value: 7, source: "default" });
+  });
+
+  it("applies precedence override > calibration > level > default for non-safety keys", () => {
+    const base = { level: "beginner" as const };
+    expect(thresholdValue("notebook.excused_days_checkin", { ...base, calibration: { "notebook.excused_days_checkin": { value: 9, n: 20 } } })).toBe(9);
+    expect(
+      resolveThreshold("notebook.excused_days_checkin", {
+        ...base,
+        overrides: { "notebook.excused_days_checkin": 11 },
+        calibration: { "notebook.excused_days_checkin": { value: 9, n: 20 } },
+      }),
+    ).toEqual({ value: 11, source: "override" });
+  });
+
+  it("safety keys can only be tightened, never loosened (lower_is_safer)", () => {
+    // default pain stop severity is 4; an override of 7 would loosen → ignored (stays at the level default)
+    expect(resolveThreshold("notebook.pain_stop_severity", { overrides: { "notebook.pain_stop_severity": 7 } })).toEqual({
+      value: 4,
+      source: "default",
+    });
+    // an override of 3 tightens → accepted
+    expect(resolveThreshold("notebook.pain_stop_severity", { overrides: { "notebook.pain_stop_severity": 3 } })).toEqual({
+      value: 3,
+      source: "override",
+    });
+  });
+
+  it("safety keys can only be tightened (higher_is_safer)", () => {
+    expect(thresholdValue("notebook.illness_return_days", { calibration: { "notebook.illness_return_days": { value: 1, n: 50 } } })).toBe(3);
+    expect(thresholdValue("notebook.illness_return_days", { calibration: { "notebook.illness_return_days": { value: 5, n: 50 } } })).toBe(5);
+  });
+
+  it("tightening is measured against the level default, not the global default", () => {
+    // beginner illness_return_days default is 4; an override of 3 would loosen relative to 4 → ignored
+    expect(thresholdValue("notebook.illness_return_days", { level: "beginner", overrides: { "notebook.illness_return_days": 3 } })).toBe(4);
+  });
+
+  it("ignores non-finite overrides", () => {
+    expect(thresholdValue("notebook.excused_days_checkin", { overrides: { "notebook.excused_days_checkin": Number.NaN } })).toBe(7);
+  });
+});
