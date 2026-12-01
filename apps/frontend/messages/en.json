@@ -37,6 +37,7 @@
     "workout": {
       "title": "PRESCRIBED WORKOUT",
       "rationale": "Rationale",
+      "why": "Why this workout",
       "adjustments": "Adjustments",
       "structure": "Structure",
       "warmUp": "Warm-up",

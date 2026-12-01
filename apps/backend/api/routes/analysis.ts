@@ -6,6 +6,7 @@
 
 import { Hono } from "hono";
 import { db } from "../../db/client.js";
+import { explainTrace, type DecisionTrace } from "../../agents/prescriptions/trace.js";
 import {
   runDailyAnalysis,
   loadAthleteProfile,
@@ -65,7 +66,16 @@ analysis.get("/:athleteId/today", async (c) => {
       .single(),
   ]);
 
-  return c.json({ analysis: dailyAnalysis, workout });
+  let explanation: string[] = [];
+  try {
+    if (workout?.decision_trace) {
+      explanation = explainTrace(workout.decision_trace as DecisionTrace);
+    }
+  } catch {
+    explanation = [];
+  }
+
+  return c.json({ analysis: dailyAnalysis, workout, explanation });
 });
 
 /** POST /analysis/:athleteId/run — manually trigger daily analysis */

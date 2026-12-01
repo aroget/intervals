@@ -309,7 +309,11 @@ export default function DashboardPage() {
     isLoading,
     error: todayError,
     mutate: mutateToday,
-  } = useSWR<{ analysis: Analysis; workout: Workout }>(
+  } = useSWR<{
+    analysis: Analysis;
+    workout: Workout;
+    explanation?: string[];
+  }>(
     `${API_URL}/analysis/${ATHLETE_ID}/today`,
     fetcher,
     {
@@ -782,6 +786,21 @@ export default function DashboardPage() {
                       </p>
                     </div>
                   )}
+
+                {data?.explanation && data.explanation.length > 0 && (
+                  <details className="mt-3">
+                    <summary className="cursor-pointer text-xs font-semibold uppercase tracking-widest text-muted">
+                      {t("workout.why")}
+                    </summary>
+                    <ul className="mt-2 space-y-1">
+                      {data.explanation.map((line, i) => (
+                        <li key={i} className="text-sm text-text">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
 
                 {/* Training load badges */}
                 {(() => {
