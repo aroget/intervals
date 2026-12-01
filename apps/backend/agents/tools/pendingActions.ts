@@ -1,4 +1,5 @@
 import { db } from "../../db/client.js";
+import { computeExpiry } from "./pendingExpiry.js";
 
 export interface PendingAction {
   id: string;
@@ -16,6 +17,7 @@ export async function createPendingAction(params: {
   actionType: string;
   payload: Record<string, unknown>;
   description: string;
+  ttlMinutes?: number;
 }): Promise<string> {
   const { data, error } = await db
     .from("pending_actions")
@@ -24,6 +26,7 @@ export async function createPendingAction(params: {
       action_type: params.actionType,
       payload: params.payload,
       description: params.description,
+      expires_at: computeExpiry(new Date(), params.ttlMinutes),
     })
     .select("id")
     .single();
