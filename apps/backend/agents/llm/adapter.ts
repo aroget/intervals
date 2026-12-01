@@ -18,6 +18,7 @@
 
 import OpenAI from "openai";
 import { formatUsageLine } from "./usage.js";
+import { structuredLoop } from "./structuredLoop.js";
 import type { z } from "zod";
 import type {
   AgentTool,
@@ -25,6 +26,8 @@ import type {
   Message,
   StructuredOptions,
 } from "./types.js";
+
+export { StructuredValidationError } from "./structuredLoop.js";
 
 const MAX_RETRIES = 3;
 const MAX_TOOL_ROUNDS = 10;
@@ -76,39 +79,9 @@ export async function structured<T>(
   messages: Message[],
   schema: z.ZodType<T>,
   options: StructuredOptions = {},
+  check?: (parsed: T) => string | null,
 ): Promise<T> {
-  const jsonInstruction =
-    "\n\nIMPORTANT: Respond with a single valid JSON object only. No markdown fences, no explanations, no text outside the JSON.";
-
-  const history: Message[] = messages.map((m, i) =>
-    i === 0 && m.role === "system"
-      ? { ...m, content: (m.content as string) + jsonInstruction }
-      : m,
-  );
-
-  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
-    const raw = await chat(history, { ...options, temperature: 0.1 });
-
-    try {
-      const parsed = JSON.parse(raw.trim());
-      return schema.parse(parsed);
-    } catch (err) {
-      if (attempt === MAX_RETRIES) {
-        throw new Error(
-          `Structured output failed after ${MAX_RETRIES} attempts. Last error: ${String(err)}\nLast response: ${raw}`,
-        );
-      }
-      history.push(
-        { role: "assistant", content: raw },
-        {
-          role: "user",
-          content: `Your response failed validation: ${String(err)}. Fix the JSON and respond again with only the corrected JSON object.`,
-        },
-      );
-    }
-  }
-
-  throw new Error("Unreachable");
+  return structuredLoop(messages, schema, (history) => chat(history, { ...options, temperature: 0.1 }), { maxRetries: MAX_RETRIES, check });
 }
 
 /**
