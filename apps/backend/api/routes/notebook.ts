@@ -7,25 +7,38 @@ import { loadProfile } from "../../db/loaders.js";
 
 const notebook = new Hono();
 
+/** loadProfile throws "No athlete profile found ..." for an unknown athlete; map that to 404, let the rest reach app.onError. */
+const isUnknownAthlete = (e: unknown) => e instanceof Error && e.message.startsWith("No athlete profile found");
+
 const BodySchema = z.object({ ops: z.array(z.unknown()).min(1).max(20) });
 
 /** GET /notebook/:athleteId[?all=1] — active items (plus items changed in the last 30 days with ?all=1). */
 notebook.get("/:athleteId", async (c) => {
   const athleteId = c.req.param("athleteId");
-  let includeInactiveSince: string | undefined;
-  if (c.req.query("all") === "1") {
-    const profile = await loadProfile(athleteId);
-    includeInactiveSince = addDays(todayFor(profile.timezone ?? "UTC", new Date()), -30);
+  try {
+    let includeInactiveSince: string | undefined;
+    if (c.req.query("all") === "1") {
+      const profile = await loadProfile(athleteId);
+      includeInactiveSince = addDays(todayFor(profile.timezone ?? "UTC", new Date()), -30);
+    }
+    return c.json({ items: await loadNotebook(athleteId, { includeInactiveSince }) });
+  } catch (e) {
+    if (isUnknownAthlete(e)) return c.json({ error: "athlete not found" }, 404);
+    throw e;
   }
-  return c.json({ items: await loadNotebook(athleteId, { includeInactiveSince }) });
 });
 
 /** POST /notebook/:athleteId — body { ops: NotebookOp[] }; the athlete is the actor (UI). */
 notebook.post("/:athleteId", async (c) => {
   const parsed = BodySchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "body must be { ops: [...] } with 1–20 ops" }, 400);
-  const result = await applyNotebookOps(c.req.param("athleteId"), parsed.data.ops, { actor: "athlete_ui" });
-  return c.json(result);
+  try {
+    const result = await applyNotebookOps(c.req.param("athleteId"), parsed.data.ops, { actor: "athlete_ui" });
+    return c.json(result);
+  } catch (e) {
+    if (isUnknownAthlete(e)) return c.json({ error: "athlete not found" }, 404);
+    throw e;
+  }
 });
 
 export default notebook;

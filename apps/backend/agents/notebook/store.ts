@@ -9,6 +9,9 @@ import { expiredItemIds, planNotebookOps, type Actor, type RejectedOp } from "./
 import type { NotebookItem } from "./types.js";
 
 export async function loadNotebook(athleteId: string, opts: { includeInactiveSince?: string } = {}): Promise<NotebookItem[]> {
+  if (opts.includeInactiveSince !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(opts.includeInactiveSince)) {
+    throw new Error("loadNotebook: includeInactiveSince must be YYYY-MM-DD");
+  }
   const base = db.from("athlete_notebook").select("*").eq("athlete_id", athleteId);
   const filtered = opts.includeInactiveSince
     ? base.or(`status.eq.active,updated_at.gte.${opts.includeInactiveSince}`)
@@ -45,7 +48,8 @@ export async function applyNotebookOps(
         .from("athlete_notebook")
         .update({ ...toNotebookPatchRow(change.patch), updated_at: new Date().toISOString() })
         .eq("id", change.id)
-        .eq("athlete_id", athleteId);
+        .eq("athlete_id", athleteId)
+        .eq("status", "active");
       if (error) throw new Error(`notebook update: ${error.message}`);
       applied.push({ index, type: "update", id: change.id });
     } else {
@@ -54,7 +58,8 @@ export async function applyNotebookOps(
         .from("athlete_notebook")
         .update({ status: "resolved", resolved_at: now, updated_at: now, ...(change.evidence ? { evidence: change.evidence } : {}) })
         .eq("id", change.id)
-        .eq("athlete_id", athleteId);
+        .eq("athlete_id", athleteId)
+        .eq("status", "active");
       if (error) throw new Error(`notebook resolve: ${error.message}`);
       applied.push({ index, type: "resolve", id: change.id });
     }
@@ -67,7 +72,7 @@ export async function expireNotebook(athleteId: string, today: string): Promise<
   const ids = expiredItemIds(items, today);
   if (!ids.length) return 0;
   const now = new Date().toISOString();
-  const { error } = await db.from("athlete_notebook").update({ status: "expired", updated_at: now }).in("id", ids).eq("athlete_id", athleteId);
+  const { error } = await db.from("athlete_notebook").update({ status: "expired", updated_at: now }).in("id", ids).eq("athlete_id", athleteId).eq("status", "active");
   if (error) throw new Error(`notebook expire: ${error.message}`);
   return ids.length;
 }
