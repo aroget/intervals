@@ -9,11 +9,16 @@
  * Never writes: unlike getThreadContext (contextWindow.ts) this does not fold
  * the rolling summary, so the daily cron can't mutate chat state.
  *
+ * Also reads the athlete notebook (interim, until the planner consumes
+ * effects in Phase 3b).
+ *
  * Called by: agents/daily.ts, agents/tools/regenerateWorkout.ts,
  * api/routes/workout.ts. Reads: athlete_profiles.active_chat_thread_id,
  * chat_threads.rolling_summary, chat_messages, agent_memories.
  */
 import { db } from "../../db/client.js";
+import { loadNotebook } from "../notebook/store.js";
+import { renderNotebookBlock } from "./notebookContext.js";
 
 const MAX_RECENT_MESSAGES = 16;
 const MAX_MESSAGE_CHARS = 600;
@@ -74,6 +79,15 @@ export async function loadConversationContext(
         .map((n) => `- (${n.created_at.slice(0, 10)}) ${n.content}`)
         .join("\n")}`,
     );
+  }
+
+  try {
+    const items = await loadNotebook(athleteId);
+    if (items.length) {
+      sections.push(renderNotebookBlock(items, "ATHLETE NOTEBOOK (current facts the athlete has shared — respect them when prescribing):"));
+    }
+  } catch {
+    // The notebook table may not exist yet; the planner must still run.
   }
 
   return sections.length ? sections.join("\n\n") : null;

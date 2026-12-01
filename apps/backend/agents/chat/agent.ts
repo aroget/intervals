@@ -1,5 +1,4 @@
 import {
-  runWithTools,
   runWithToolsStreaming,
   embed,
   chat,
@@ -20,7 +19,9 @@ import { getActivitiesInRange } from "../tools/getActivitiesInRange.js";
 import { getBlockHistory } from "../tools/getBlockHistory.js";
 import { getAthleteProfile } from "../tools/getAthleteProfile.js";
 import { searchMemory } from "../tools/searchMemory.js";
-import { saveMemory } from "../tools/saveMemory.js";
+import { makeRecordAthleteFact } from "../tools/recordAthleteFact.js";
+import { loadNotebook } from "../notebook/store.js";
+import { renderNotebookBlock } from "./notebookContext.js";
 import { getCyclePosition_tool } from "../tools/getCyclePosition.js";
 import { getDailyAnalyses } from "../tools/getDailyAnalyses.js";
 import { getPrescribedWorkouts } from "../tools/getPrescribedWorkouts.js";
@@ -117,7 +118,7 @@ async function buildCrossSessionContext(
       return db.rpc("match_memories", {
         p_athlete_id: athleteId,
         p_embedding: embedding,
-        p_limit: 3,
+        p_limit: 8,
       });
     })(),
   ]);
@@ -142,14 +143,13 @@ async function buildCrossSessionContext(
     }
   }
 
-  if (
-    memoriesResult.status === "fulfilled" &&
-    memoriesResult.value.data?.length
-  ) {
+  const memoryRows =
+    memoriesResult.status === "fulfilled"
+      ? ((memoriesResult.value.data ?? []) as Record<string, unknown>[]).filter((r) => r.memory_type !== "note").slice(0, 3)
+      : [];
+  if (memoryRows.length) {
     lines.push("\nRelevant past notes:");
-    for (const row of memoriesResult.value.data as Record<string, unknown>[]) {
-      lines.push(`  [${row.memory_type}] ${row.content}`);
-    }
+    for (const row of memoryRows) lines.push(`  [${row.memory_type}] ${row.content}`);
   }
 
   return lines.join("\n");
@@ -386,8 +386,7 @@ async function summarizeThreadIfNeeded(
  * - Injects cross-session context (recent analyses + relevant past memories)
  * - Auto-summarizes long threads into semantic memory
  *
- * Called by: api/routes/chat.ts (POST /chat, both the buffered runChatAgent
- * and streaming runChatAgentStreaming variants).
+ * Called by: api/routes/chat.ts (POST /chat, via runChatAgentStreaming).
  * Calls: the ~17 agents/tools/*.ts tools bound in `tools` below (each
  * scoped to one athleteId via bindAthleteId), plus its own context builders
  * (buildCrossSessionContext, buildScheduleContext, buildGoalContext).
@@ -395,141 +394,15 @@ async function summarizeThreadIfNeeded(
  *        goal_milestones, agent_memories (direct + semantic via match_memories),
  *        athlete_profiles/activities (via loadProfile/loadActivities).
  * Writes: chat_messages, chat_threads.updated_at, agent_memories
- *         (saveMemory tool + thread-summary-on-length auto-save).
+ *         (thread-summary-on-length auto-save), athlete_notebook_items
+ *         (recordAthleteFact tool).
  *
  * NOTE: unlike coach/agent.ts and recovery/agent.ts, this is the only agent
  * that reads agent_memories directly. The Coach Agent reads recent
  * chat/notes via loadConversationContext (interim).
- */
-export async function runChatAgent(params: {
-  athleteId: string;
-  athleteName: string;
-  athleteGoals: string;
-  coachingNotes?: string | null;
-  threadId: string;
-  userMessage: string;
-  attachment?: ChatAttachment;
-}): Promise<string> {
-  const {
-    athleteId,
-    athleteName,
-    athleteGoals,
-    coachingNotes,
-    threadId,
-    userMessage,
-    attachment,
-  } = params;
-  const turnStartedAt = new Date();
-
-  // Load bounded thread context (recent window + rolling summary, see
-  // contextWindow.ts) + cross-session context + schedule context in parallel
-  const [
-    threadContext,
-    crossSessionContext,
-    scheduleContext,
-    goalContext,
-    unreflectedSessionContext,
-  ] = await Promise.all([
-    getThreadContext(threadId),
-    buildCrossSessionContext(athleteId, userMessage),
-    buildScheduleContext(athleteId),
-    buildGoalContext(athleteId),
-    buildUnreflectedSessionContext(athleteId),
-  ]);
-
-  // Ordered most-stable-first, most-volatile-last: everything up through
-  // recentMessages stays a byte-identical, cacheable prefix across every
-  // turn within the same day (until the next fold shifts recentMessages,
-  // or daily.ts's next run changes scheduleContext/goalContext) — only
-  // crossSessionContext (semantic search on THIS message) and the new
-  // user turn are guaranteed fresh every single call. See prompt.ts and
-  // contextWindow.ts headers for why this ordering matters here
-  // specifically (OpenRouter → DeepSeek auto-caches a repeated prefix).
-  const messages: Message[] = [
-    {
-      role: "system",
-      content: buildChatStaticPrompt(athleteName, athleteGoals, coachingNotes ?? null),
-    },
-    {
-      role: "system",
-      content: buildChatDailyContext(
-        scheduleContext,
-        goalContext,
-        unreflectedSessionContext,
-      ),
-    },
-  ];
-  if (threadContext.rollingSummary) {
-    messages.push({
-      role: "system",
-      content: `EARLIER IN THIS CONVERSATION (summarized as it grew, so this doesn't re-send the entire history every turn):\n${threadContext.rollingSummary}`,
-    });
-  }
-  messages.push(
-    ...threadContext.recentMessages.map((m) => ({
-      role: m.role as "user" | "assistant",
-      content: m.content,
-    })),
-    {
-      role: "system",
-      content: buildCrossSessionSystemMessage(crossSessionContext),
-    },
-  );
-
-  const { content: userContent, persistedText } = await buildUserContent(
-    userMessage,
-    attachment,
-  );
-  messages.push({ role: "user", content: userContent });
-
-  const tools = [
-    bindAthleteId(getWellnessWindow, athleteId),
-    bindAthleteId(getWorkoutHistory, athleteId),
-    bindAthleteId(getActivityIntervals, athleteId),
-    bindAthleteId(getActivitiesInRange, athleteId),
-    bindAthleteId(getBlockHistory, athleteId),
-    bindAthleteId(getAthleteProfile, athleteId),
-    bindAthleteId(searchMemory, athleteId),
-    bindAthleteId(saveMemory, athleteId),
-    bindAthleteId(getCyclePosition_tool, athleteId),
-    bindAthleteId(getDailyAnalyses, athleteId),
-    bindAthleteId(getPrescribedWorkouts, athleteId),
-    bindAthleteId(regenerateWorkout, athleteId),
-    bindAthleteId(makeConfirmAction(turnStartedAt), athleteId),
-    bindAthleteId(getReadinessPrediction, athleteId),
-    bindAthleteId(getComplianceFrictions, athleteId),
-    bindAthleteId(proposeMilestones, athleteId),
-    bindAthleteId(getGoalProgress, athleteId),
-    bindAthleteId(saveWorkoutReflection, athleteId),
-  ] as AgentTool[];
-
-  const rawReply = await runWithTools(messages, tools, { temperature: 0.6 });
-  const { cleanText: reply } = extractActionItems(rawReply);
-
-  // Persist both turns
-  await db.from("chat_messages").insert([
-    { thread_id: threadId, role: "user", content: persistedText },
-    { thread_id: threadId, role: "assistant", content: reply },
-  ]);
-
-  await db
-    .from("chat_threads")
-    .update({ updated_at: new Date().toISOString() })
-    .eq("id", threadId);
-
-  // Summarize thread if it's grown long (fire-and-forget)
-  const messageCount = threadContext.totalMessageCount + 2;
-  summarizeThreadIfNeeded(threadId, athleteId, messageCount).catch(
-    console.error,
-  );
-
-  return reply;
-}
-
-/**
- * Streaming variant — identical to runChatAgent but streams the final
- * generation token-by-token via `onChunk`. Returns the full reply string.
- * Use this from the API route to pipe SSE to the client.
+ *
+ * Streams the final generation token-by-token via `onChunk` and returns the
+ * full reply string. Use this from the API route to pipe SSE to the client.
  */
 export async function runChatAgentStreaming(
   params: {
@@ -556,6 +429,12 @@ export async function runChatAgentStreaming(
   } = params;
   const turnStartedAt = new Date();
 
+  const notebookItems = await loadNotebook(athleteId).catch((err) => {
+    console.warn("[chat] notebook unavailable:", err instanceof Error ? err.message : String(err));
+    return [];
+  });
+  const notebookBlock = renderNotebookBlock(notebookItems);
+
   const [
     threadContext,
     crossSessionContext,
@@ -570,9 +449,9 @@ export async function runChatAgentStreaming(
     buildUnreflectedSessionContext(athleteId),
   ]);
 
-  // See runChatAgent above for why the ordering here matters (most-stable
-  // first, most-volatile last — OpenRouter → DeepSeek auto-caches a
-  // repeated prefix, but only while it's actually unchanged call to call).
+  // Ordering matters: most-stable first, most-volatile last — OpenRouter →
+  // DeepSeek auto-caches a repeated prefix, but only while it's actually
+  // unchanged call to call (see prompt.ts and contextWindow.ts headers).
   const messages: Message[] = [
     {
       role: "system",
@@ -600,7 +479,7 @@ export async function runChatAgentStreaming(
     })),
     {
       role: "system",
-      content: buildCrossSessionSystemMessage(crossSessionContext),
+      content: buildCrossSessionSystemMessage(crossSessionContext, notebookBlock),
     },
   );
 
@@ -618,7 +497,14 @@ export async function runChatAgentStreaming(
     bindAthleteId(getBlockHistory, athleteId),
     bindAthleteId(getAthleteProfile, athleteId),
     bindAthleteId(searchMemory, athleteId),
-    bindAthleteId(saveMemory, athleteId),
+    bindAthleteId(
+      makeRecordAthleteFact({
+        threadId,
+        athleteMessages: [...threadContext.recentMessages.filter((m) => m.role === "user").map((m) => m.content), userMessage],
+        messageAt: turnStartedAt.toISOString(),
+      }),
+      athleteId,
+    ),
     bindAthleteId(getCyclePosition_tool, athleteId),
     bindAthleteId(getDailyAnalyses, athleteId),
     bindAthleteId(getPrescribedWorkouts, athleteId),

@@ -36,12 +36,15 @@ export const searchMemory: AgentTool<
     const { data, error } = await db.rpc("match_memories", {
       p_athlete_id: athleteId,
       p_embedding: embedding,
-      p_limit: Math.min(limit, 20),
+      p_limit: Math.min(limit, 20) + 10,
     });
 
     if (error) throw new Error(`Memory search failed: ${error.message}`);
 
-    return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+    return ((data ?? []) as Record<string, unknown>[])
+      .filter((row) => row.memory_type !== "note")
+      .slice(0, Math.min(limit, 20))
+      .map((row) => ({
       id: row.id as string,
       memoryType: row.memory_type as string,
       content: row.content as string,

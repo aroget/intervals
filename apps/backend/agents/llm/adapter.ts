@@ -235,7 +235,7 @@ const TOOL_LABELS: Record<string, string> = {
   getCyclePosition: "Checking your training cycle…",
   getAthleteProfile: "Loading your athlete profile…",
   searchMemory: "Searching training memory…",
-  saveMemory: "Remembering that…",
+  recordAthleteFact: "Updating your notebook…",
   regenerateWorkout: "Preparing your new workout…",
   confirmAction: "Applying that change…",
   getActivitiesInRange: "Pulling up that training period…",

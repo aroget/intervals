@@ -24,7 +24,7 @@
  * same-thread cost control. Both stay; they serve different purposes and
  * fire on different schedules.
  *
- * Called by: agents/chat/agent.ts (runChatAgent, runChatAgentStreaming).
+ * Called by: agents/chat/agent.ts (runChatAgentStreaming).
  * Reads/writes: chat_threads.rolling_summary / .summarized_message_count;
  * reads chat_messages (never writes it — that stays agent.ts's job).
  */
