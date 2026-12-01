@@ -46,6 +46,6 @@ export async function runRecoveryAgent(
       },
     ],
     RecoveryOutputSchema,
-    { temperature: 0.2 },
+    { temperature: 0.2, label: "recovery" },
   );
 }

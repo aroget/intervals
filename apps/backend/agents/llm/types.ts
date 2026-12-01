@@ -14,6 +14,8 @@ export interface ChatOptions {
   maxTokens?: number;
   /** Overrides the LLM_MODEL env default for this call (e.g. routing to a vision-capable model). */
   model?: string;
+  /** Short tag for the per-call usage log line (e.g. "coach"). */
+  label?: string;
 }
 
 export interface StructuredOptions extends ChatOptions {}

@@ -79,6 +79,6 @@ export async function runCoachAgent(params: {
       },
     ],
     CoachOutputSchema,
-    { temperature: 1 },
+    { temperature: 1, label: "coach" },
   );
 }

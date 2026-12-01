@@ -17,6 +17,7 @@
  */
 
 import OpenAI from "openai";
+import { formatUsageLine } from "./usage.js";
 import type { z } from "zod";
 import type {
   AgentTool,
@@ -55,12 +56,15 @@ export async function chat(
   options: ChatOptions = {},
 ): Promise<string> {
   const client = createClient();
+  const model = options.model ?? getModel();
+  const startedAt = Date.now();
   const response = await client.chat.completions.create({
-    model: options.model ?? getModel(),
+    model,
     messages,
     temperature: options.temperature ?? 0.3,
     max_tokens: options.maxTokens,
   });
+  console.log(formatUsageLine({ label: options.label ?? "chat", model, usage: response.usage, ms: Date.now() - startedAt }));
   return response.choices[0]?.message?.content ?? "";
 }
 
@@ -131,9 +135,11 @@ export async function runWithTools(
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     let response;
+    const toolModel = options.model ?? getModel();
+    const startedAt = Date.now();
     try {
       response = await client.chat.completions.create({
-        model: options.model ?? getModel(),
+        model: toolModel,
         messages: history,
         tools: openaiTools,
         tool_choice: "auto",
@@ -147,6 +153,7 @@ export async function runWithTools(
     } catch (err) {
       throw err;
     }
+    console.log(formatUsageLine({ label: "tools", model: toolModel, usage: response.usage, ms: Date.now() - startedAt }));
 
     const choice = response.choices[0];
     const assistantMsg = choice.message;
@@ -256,8 +263,10 @@ export async function runWithToolsStreaming(
   const history: Message[] = [...messages];
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+    const toolModel = options.model ?? getModel();
+    const startedAt = Date.now();
     const response = await client.chat.completions.create({
-      model: options.model ?? getModel(),
+      model: toolModel,
       messages: history,
       tools: openaiTools,
       tool_choice: "auto",
@@ -265,6 +274,7 @@ export async function runWithToolsStreaming(
       temperature: options.temperature ?? 0.3,
       stream: false,
     });
+    console.log(formatUsageLine({ label: "tools", model: toolModel, usage: response.usage, ms: Date.now() - startedAt }));
 
     const choice = response.choices[0];
     const assistantMsg = choice.message;
