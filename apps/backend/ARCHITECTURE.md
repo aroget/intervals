@@ -88,6 +88,12 @@ this codebase currently tracks actual cache hit rate.)
 | `.github/workflows/block-summary.yml` | `pnpm block-summary` | Sundays 22:00 UTC |
 | `POST /workout/:id/push` (api/routes/workout.ts) | `commitPrescription` via `intervalsCommitDeps` | now by-date and idempotent |
 
+`runFullDailyCycle()` also runs a best-effort `expireNotebook` after sync (failures are logged, never fatal).
+
+## Completion
+
+`data/processors/completion.ts` classifies a committed prescription as done_paired / done_unpaired / not_done (trust Intervals pairing; fall back to the pushed workout's name, since Intervals does not pair a workout executed off-target) and `pnpm report:completion` prints the rates (read-only).
+
 ## HTTP routes (`api/routes/*.ts`, mounted in `api/index.ts`)
 
 | Mount | File | Talks to |
@@ -100,6 +106,7 @@ this codebase currently tracks actual cache hit rate.)
 | `/workout` | workout.ts | coach/agent.ts (ad hoc generation), Intervals.icu push |
 | `/goals` | goals.ts | loaders.ts (loadGoalMilestones), goalHealth.ts |
 | `/test` | test.ts | — |
+| `/notebook` | notebook.ts | agents/notebook/store.ts (GET list, POST ops; athlete-UI actor). **Unauthenticated like every route — part of Phase 0-SEC.** |
 
 ## Table ownership — who reads/writes what
 
@@ -117,12 +124,16 @@ more than one **W** entry means the columns are split — see the note.
 | `athlete_profiles` | setup.ts, athlete.ts (PUT), data/sync/pipeline.ts (thresholds only) | almost everywhere, via `loadProfile` | `GET /athlete/:id` and `getCyclePosition` tool now route through `loadProfile` too (previously bypassed it with raw snake_case selects). |
 | `chat_messages` / `chat_threads` | agents/chat/agent.ts (messages); agents/chat/threads.ts (thread creation); agents/chat/contextWindow.ts (**sole writer** of `chat_threads.rolling_summary`/`.summarized_message_count`) | agents/chat/agent.ts, chat.ts route, agents/chat/threads.ts, agents/chat/contextWindow.ts | No shared loader yet — shapes are consistent today but there's no typed contract enforcing that. Lower priority per the last sweep (single consumer family). `contextWindow.ts` bounds per-turn LLM context: an append-only raw window (grows turn to turn, folded back to ~8 messages in one batch once it passes ~20 — not a continuously-sliding window, which would invalidate provider prompt caching every turn) plus a rolling summary of everything already folded. Otherwise a persisted thread (see `threads.ts` above) would resend its ENTIRE history every turn forever, unbounded cost growth. Distinct from the one-time `chat_summary` `agent_memories` write in agent.ts, which is for OTHER future threads to find via semantic search, not this one's own context. |
 | `athlete_profiles.active_chat_thread_id` | agents/chat/threads.ts (**sole writer**) | agents/chat/threads.ts | Server-side "which thread is the athlete currently on" — resolved via `GET /chat/threads/active`, reset via `POST /chat/threads` ("clear context" in the UI). Not part of the general `AthleteProfile` shared type — it's chat-feature-internal state, deliberately kept out of `loadProfile`. `ON DELETE SET NULL` on the FK means a deleted thread naturally clears this rather than dangling. |
+| `athlete_notebook` | `agents/notebook/store.ts` ONLY (via `applyNotebookOps` -> pure `planNotebookOps`) | `loadNotebook` (Phase 3b wires it into the coach) | Not yet read by any agent. |
+| `athlete_settings` | none yet (rows created by hand / later settings UI) | `settings/loadSettings.ts` (`getThreshold`) | All tunable numbers live in `settings/thresholds.ts`. |
+| `chat_messages` / `chat_threads` (Phase 1 columns) | — | — | `seq`, `kind`, `meta`, `extracted_seq` added for the Phase 2 extractor; unused today. |
 | `block_summaries` | agents/blockSummary.ts | getBlockHistory tool | Single reader today — no loader yet, same reasoning as chat_messages. |
 | `pending_actions` | `agents/tools/pendingActions.ts` | `confirmAction.ts` | `expires_at` set explicitly (default 30 min, configurable per proposal). |
 | `agent_memories` | daily.ts, chat/agent.ts (saveMemory tool + thread-summary), memory/embedder.ts | chat/agent.ts only (direct recency query + `match_memories` semantic search) | **Not read by daily.ts/coach/agent.ts directly (the Coach Agent only gets recent chat/notes via `loadConversationContext`, interim)** — this is the biggest gap if you want the Coach Agent itself to "remember" things across days; today only chat surfaces it. |
 
 ## Known gaps / deliberately deferred (not fixed in this pass)
 
+- The notebook is not read by any agent until Phase 3b; no extractor/chat tool until Phase 2.
 - The daily Coach Agent now receives this cycle week's sessions (`agents/weekContext.ts`).
 - `daily.ts` still derives "today" from UTC (follow-up: use `todayFor(profile.timezone)`).
 - `activity_intervals` (pace/power/HR per rep) is synced for every run/ride but never compared against what was prescribed — `execution_tag` is derived from duration/TSS/RPE only (workoutCompliance.ts), not interval-level execution.
