@@ -81,7 +81,6 @@ this codebase currently tracks actual cache hit rate.)
 | `pnpm daily-cycle:full` | `runFullDailyCycle({full:true})` | 90-day resync + analysis |
 | `pnpm sync` / `pnpm sync:full` | `runSync()` only | no analysis — for manual data-only refresh |
 | `pnpm analyze` | `runDailyAnalysis()` only | assumes sync already ran |
-| `pnpm check:schema:p1` | `scripts/checkPhase1Schema.ts` | read-only check that the Phase 1 migration (notebook, settings, chat seq) has been applied |
 | `pnpm block-summary` | `runBlockSummary()` | no-ops unless today is a block boundary |
 | `POST /sync` (api/routes/sync.ts) | `runFullDailyCycle()` | |
 | `.github/workflows/daily-cycle.yml` | `pnpm daily-cycle` | 05:00 UTC daily — replaces the old separate daily-sync/daily-analysis workflows (see git history if you need the old fixed-30-min-buffer version) |

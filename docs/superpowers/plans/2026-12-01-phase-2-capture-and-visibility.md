@@ -1399,7 +1399,7 @@ git commit -m "feat(notebook): extractor prompt and output mapping (pure)"
   - `getThreadContext(threadId: string, opts?: { notebookBlock?: string })`.
   - Env: `LLM_EXTRACT_MODEL` (optional; falls back to `LLM_MODEL`).
 
-> Prerequisite: the Task 1 migration is applied (owner action). The controller must confirm `pnpm check:schema:p2` prints "All Phase 2 columns present." before the live check in Step 6.
+> Prerequisite: the Task 1 migration is applied (done by the owner on 2026-12-01; the schema-check scripts were deleted afterwards, so there is no `check:schema:*` command).
 
 - [ ] **Step 1: Write the runner** — `agents/notebook/extractionRunner.ts`:
 
@@ -2852,9 +2852,9 @@ process.exit(0);
 ```
 Add `"seed:notebook-from-notes": "tsx scripts/proposeNotebookFromNotes.ts",` to `package.json`. (`NOTEBOOK_VOCABULARY` is exported by Task 6.)
 
-- [ ] **Step 2: Architecture doc** — in `apps/backend/ARCHITECTURE.md` add a "Phase 2 — capture and visibility" section covering: the write path (`recordAthleteFact` → `toNotebookOps` → `applyNotebookOps`), the extractor (`extractor.ts` pure; `extractionRunner.ts` lease + watermark; triggers: after `done` in `api/routes/chat.ts`, `startNewThread`, `runFullDailyCycle` catch-up), the notebook block in the chat volatile message and the interim planner context, `calendarIngest.ts`/`calendarSync.ts` and `calendar_event_links`, the new routes, `LLM_EXTRACT_MODEL`, `pnpm check:schema:p2`, `pnpm check:extraction-lease`, `pnpm eval:extractor`, and the evidence rules (verbatim quote AND shared content word; default LLM health severity). Keep the existing style of that file.
+- [ ] **Step 2: Architecture doc** — in `apps/backend/ARCHITECTURE.md` add a "Phase 2 — capture and visibility" section covering: the write path (`recordAthleteFact` → `toNotebookOps` → `applyNotebookOps`), the extractor (`extractor.ts` pure; `extractionRunner.ts` lease + watermark; triggers: after `done` in `api/routes/chat.ts`, `startNewThread`, `runFullDailyCycle` catch-up), the notebook block in the chat volatile message and the interim planner context, `calendarIngest.ts`/`calendarSync.ts` and `calendar_event_links`, the new routes, `LLM_EXTRACT_MODEL`, `pnpm check:extraction-lease`, `pnpm eval:extractor`, and the evidence rules (verbatim quote AND shared content word; default LLM health severity). Keep the existing style of that file.
 
-- [ ] **Step 3: Next steps** — in `docs/superpowers/next-steps.md` replace the "Phase 2" section with a short "Phase 2 built — what is left to verify live" list: apply the migration + `pnpm check:schema:p2`; `pnpm check:extraction-lease`; `pnpm eval:extractor` pass rate (≥85%); set the owner's calendar ignore list (`INSERT INTO athlete_settings (athlete_id, calendar_ignore_names) VALUES ('<athlete id>', ARRAY['<name of your old coach-notes events>']) ON CONFLICT (athlete_id) DO UPDATE SET calendar_ignore_names = EXCLUDED.calendar_ignore_names;`); review and apply the seeded notes (`seed:notebook-from-notes`); chat check ("my left knee has been sore since Sunday" → item on `/notebook`). Keep the Phase 3a–3c section, and note that Phase 3b must now also remove the interim notebook block from `loadConversationContext` and pass effects into caps.
+- [ ] **Step 3: Next steps** — in `docs/superpowers/next-steps.md` replace the "Phase 2" section with a short "Phase 2 built — what is left to verify live" list: `pnpm check:extraction-lease`; `pnpm eval:extractor` pass rate (≥85%); set the owner's calendar ignore list (`INSERT INTO athlete_settings (athlete_id, calendar_ignore_names) VALUES ('<athlete id>', ARRAY['<name of your old coach-notes events>']) ON CONFLICT (athlete_id) DO UPDATE SET calendar_ignore_names = EXCLUDED.calendar_ignore_names;`); review and apply the seeded notes (`seed:notebook-from-notes`); chat check ("my left knee has been sore since Sunday" → item on `/notebook`). Keep the Phase 3a–3c section, and note that Phase 3b must now also remove the interim notebook block from `loadConversationContext` and pass effects into caps.
 
 - [ ] **Step 4: Final verification (whole branch)**
 
