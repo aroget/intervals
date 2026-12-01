@@ -114,6 +114,7 @@ export function fromPrescribedWorkoutRow(r: any): PrescribedWorkout {
     adaptedReason: r.adapted_reason ?? null,
     source: r.source ?? null,
     providerSyncPending: r.provider_sync_pending ?? false,
+    decisionTrace: r.decision_trace ?? null,
   };
 }
 

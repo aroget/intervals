@@ -18,6 +18,7 @@ const contentColumns = (c: PrescriptionContent) => ({
   rationale: c.rationale,
   agent_output: c.agentOutput,
   ...(c.modelUsed !== undefined ? { model_used: c.modelUsed } : {}),
+  ...(c.decisionTrace !== undefined ? { decision_trace: c.decisionTrace } : {}),
 });
 
 export function prescriptionDeps(): PrescriptionDeps {
@@ -52,6 +53,10 @@ export function prescriptionDeps(): PrescriptionDeps {
         .eq("athlete_id", athleteId)
         .eq("workout_date", date);
       if (error) throw new Error(`prescription update: ${error.message}`);
+    },
+    async recordTrace(athleteId, date, trace) {
+      const { error } = await db.from("prescribed_workouts").update({ decision_trace: trace }).eq("athlete_id", athleteId).eq("workout_date", date);
+      if (error) throw new Error(`prescription trace: ${error.message}`);
     },
     now: () => new Date(),
   };

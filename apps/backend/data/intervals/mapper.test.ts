@@ -93,3 +93,11 @@ describe("fromPrescribedWorkoutRow lock fields", () => {
     expect(fromPrescribedWorkoutRow(rest)).toMatchObject({ athleteConfirmedAt: null, adaptedReason: null, source: null, providerSyncPending: false });
   });
 });
+
+describe("fromPrescribedWorkoutRow decision trace", () => {
+  it("maps decision_trace and defaults it to null", () => {
+    const base = { id: "p1", athlete_id: "a", workout_date: "2026-12-02", sport: "bike", duration_min: 60, intensity: "easy", agent_output: {} };
+    expect(fromPrescribedWorkoutRow({ ...base, decision_trace: { v: 1 } })).toMatchObject({ decisionTrace: { v: 1 } });
+    expect(fromPrescribedWorkoutRow(base)).toMatchObject({ decisionTrace: null });
+  });
+});

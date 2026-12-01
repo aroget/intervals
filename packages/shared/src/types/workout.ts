@@ -32,4 +32,5 @@ export interface PrescribedWorkout {
   adaptedReason?: string | null;
   source?: string | null;
   providerSyncPending?: boolean;
+  decisionTrace?: unknown;
 }

@@ -12,6 +12,8 @@ export interface PrescriptionContent {
   rationale: string;
   agentOutput: unknown;
   modelUsed?: string | null;
+  /** undefined = leave the decision_trace column alone. */
+  decisionTrace?: unknown;
 }
 
 export interface PrescriptionDeps {
@@ -19,6 +21,8 @@ export interface PrescriptionDeps {
   insertRow(athleteId: string, date: string, c: PrescriptionContent, extra: { source: Source; confirmedAt: string | null; adaptedReason: string | null }): Promise<void>;
   /** confirmedAt: ISO = set, null = clear, undefined = leave as is. */
   updateRow(athleteId: string, date: string, c: PrescriptionContent, patch: { source: Source; confirmedAt: string | null | undefined; adaptedReason: string | null; syncPending: boolean }): Promise<void>;
+  /** Updates only decision_trace (e.g. a kept/locked decision). */
+  recordTrace?(athleteId: string, date: string, trace: unknown): Promise<void>;
   now(): Date;
 }
 
