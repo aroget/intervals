@@ -1,0 +1,94 @@
+// apps/backend/data/processors/completion.ts
+// Pure: was a prescribed workout done? Trust Intervals pairing; fall back to the pushed workout's name.
+import { eventNameFor } from "../intervals/commit.js";
+
+export interface CompletionPrescription {
+  workoutDate: string;
+  sport: string | null;
+  intensity: string | null;
+  durationMin: number | null;
+  providerEventId?: string | null;
+  committedAt?: string | null;
+}
+export interface CompletionActivity {
+  name: string | null;
+  pairedEventId?: string | null;
+  durationSecs?: number | null;
+}
+export type CompletionState = "uncommitted" | "pending" | "done_paired" | "done_unpaired" | "excused" | "not_done";
+export interface CompletionResult {
+  state: CompletionState;
+  activityName?: string;
+  durationRatio?: number;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[—–-]/g, "-").replace(/\s+/g, " ").trim();
+
+export function classifyCompletion(
+  p: CompletionPrescription,
+  activitiesOnDate: CompletionActivity[],
+  opts: { today: string; excused: boolean },
+): CompletionResult {
+  if (!p.committedAt || !p.providerEventId) return { state: "uncommitted" };
+
+  if (activitiesOnDate.some((a) => a.pairedEventId != null && String(a.pairedEventId) === String(p.providerEventId))) {
+    return { state: "done_paired" };
+  }
+
+  if (p.sport && p.intensity && p.durationMin != null) {
+    const want = norm(eventNameFor({ sport: p.sport, intensity: p.intensity, durationMin: p.durationMin }));
+    const hit = activitiesOnDate.find((a) => a.name && norm(a.name).includes(want));
+    if (hit) {
+      const minutes = hit.durationSecs ? hit.durationSecs / 60 : null;
+      return {
+        state: "done_unpaired",
+        activityName: hit.name ?? undefined,
+        ...(minutes && p.durationMin ? { durationRatio: minutes / p.durationMin } : {}),
+      };
+    }
+  }
+
+  if (p.workoutDate >= opts.today) return { state: "pending" };
+  return { state: opts.excused ? "excused" : "not_done" };
+}
+
+export interface CompletionRates {
+  prescribed: number;
+  committed: number;
+  commitRate: number | null;
+  done: number;
+  donePaired: number;
+  doneUnpaired: number;
+  notDone: number;
+  completionGivenCommit: number | null;
+  excused: number;
+  pending: number;
+}
+
+const ratio = (n: number, d: number) => (d > 0 ? n / d : null);
+
+export function completionRates(results: { state: CompletionState }[]): CompletionRates {
+  const count = (s: CompletionState) => results.filter((r) => r.state === s).length;
+  const donePaired = count("done_paired");
+  const doneUnpaired = count("done_unpaired");
+  const notDone = count("not_done");
+  const excused = count("excused");
+  const pending = count("pending");
+  const uncommitted = count("uncommitted");
+  const prescribed = results.length;
+  const committed = prescribed - uncommitted;
+  const done = donePaired + doneUnpaired;
+  // Excused days leave both sides of the commit rate (they are interruptions, not choices).
+  return {
+    prescribed,
+    committed,
+    commitRate: ratio(committed - excused, prescribed - excused),
+    done,
+    donePaired,
+    doneUnpaired,
+    notDone,
+    completionGivenCommit: ratio(done, done + notDone),
+    excused,
+    pending,
+  };
+}
