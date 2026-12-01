@@ -67,12 +67,17 @@ export async function getOrCreateActiveThread(
  * deleted, just no longer the one new messages attach to.
  */
 export async function startNewThread(athleteId: string): Promise<string> {
-  const { data: prev } = await db.from("athlete_profiles").select("active_chat_thread_id").eq("athlete_id", athleteId).maybeSingle();
-  const prevThreadId = prev?.active_chat_thread_id as string | null | undefined;
-  if (prevThreadId) {
-    void runExtractionForThread(prevThreadId, athleteId).catch((e) =>
-      console.warn("[threads] extraction on clear skipped:", e instanceof Error ? e.message : String(e)),
-    );
+  // Best effort: capturing the old thread's facts must never block or break "clear context".
+  try {
+    const { data: prev } = await db.from("athlete_profiles").select("active_chat_thread_id").eq("athlete_id", athleteId).maybeSingle();
+    const prevThreadId = prev?.active_chat_thread_id as string | null | undefined;
+    if (prevThreadId) {
+      void runExtractionForThread(prevThreadId, athleteId).catch((e) =>
+        console.warn("[threads] extraction on clear skipped:", e instanceof Error ? e.name : "error"),
+      );
+    }
+  } catch (e) {
+    console.warn("[threads] could not read the previous thread:", e instanceof Error ? e.name : "error");
   }
   const { data: thread, error: insertError } = await db
     .from("chat_threads")

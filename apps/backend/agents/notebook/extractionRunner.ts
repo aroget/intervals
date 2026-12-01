@@ -17,8 +17,8 @@ export type ExtractionStatus = "skipped" | "locked" | "done" | "failed";
 const defaultLlm: ExtractorLlm = (messages) =>
   structured(messages, OutputSchema, { model: process.env.LLM_EXTRACT_MODEL || undefined, label: "extract" });
 
-/** First line only, never message bodies (structured() errors can embed the model's raw reply). */
-const safeError = (e: unknown) => (e instanceof Error ? e.name : "error") + ": " + String(e instanceof Error ? e.message : e).split("\n")[0].slice(0, 120);
+/** Error class only: structured() errors can embed the model's raw reply, which may echo athlete text. */
+const safeError = (e: unknown) => (e instanceof Error ? e.name : "error");
 
 export async function runExtractionForThread(
   threadId: string,
@@ -73,7 +73,8 @@ export async function runExtractionForThread(
       if (r.failed.length) throw new Error("some notebook writes failed");
     }
     const lastSeq = Number(rows[rows.length - 1].seq);
-    await db.from("chat_threads").update({ extracted_seq: lastSeq, extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
+    const { error: advanceErr } = await db.from("chat_threads").update({ extracted_seq: lastSeq, extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
+    if (advanceErr) throw new Error("could not advance the extraction watermark");
     return { status: "done", applied };
   } catch (e) {
     await db.from("chat_threads").update({ extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);

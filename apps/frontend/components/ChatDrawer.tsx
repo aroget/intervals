@@ -244,11 +244,16 @@ export function ChatDrawer() {
     else reader.readAsText(file);
   }
 
+  const sendSeq = useRef(0);
+
   async function send(overrideMessage?: string) {
     const messageText = (overrideMessage ?? input).trim();
     if ((!messageText && !attachment) || loading) return;
     const userMessage = messageText;
     const outgoingAttachment = attachment;
+    // A later send supersedes this one: the server keeps the old stream open after `done` (notebook extraction),
+    // and its late `finally` must not clear the newer send's loading state.
+    const mySend = ++sendSeq.current;
     setInput("");
     setAttachment(null);
     setError(null);
@@ -324,8 +329,10 @@ export function ChatDrawer() {
               });
             } else if (event.type === "done") {
               // The reply is complete; the server may still be extracting notebook facts after this event.
-              setLoading(false);
-              setStatusTexts([]);
+              if (sendSeq.current === mySend) {
+                setLoading(false);
+                setStatusTexts([]);
+              }
             } else if (event.type === "error") {
               throw new Error(event.message ?? "Agent error");
             }
@@ -342,8 +349,10 @@ export function ChatDrawer() {
       setInput(userMessage);
       setAttachment(outgoingAttachment);
     } finally {
-      setLoading(false);
-      setStatusTexts([]);
+      if (sendSeq.current === mySend) {
+        setLoading(false);
+        setStatusTexts([]);
+      }
     }
   }
 
