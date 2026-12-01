@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { memo, useCallback, useState, useEffect, useRef } from "react";
 import { API_URL, ATHLETE_ID, fetcher } from "@/lib/api";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -29,11 +29,84 @@ const SUGGESTED = [
   "What's my workout today and why?",
 ];
 
+// Only the newest messages are rendered up front; older ones load on demand.
+// A long-running thread otherwise puts hundreds of markdown-rendered bubbles
+// in the DOM, which makes the page slow to open and slow to type into.
+const INITIAL_VISIBLE = 50;
+const LOAD_MORE_STEP = 50;
+
+// One chat bubble. Memoised so that typing in the input (which re-renders
+// ChatDrawer on every keystroke) and streaming into the last message don't
+// re-parse the markdown of every other message. `message` keeps its identity
+// unless that message itself changed.
+const MessageBubble = memo(function MessageBubble({
+  message: m,
+  loading,
+  onFollowUp,
+}: {
+  message: Message;
+  loading: boolean;
+  onFollowUp: (item: string) => void;
+}) {
+  return (
+    <div className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+      {m.role === "user" ? (
+        <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-orange px-4 py-3 text-sm font-semibold text-white leading-relaxed">
+          {m.attachmentName && (
+            <div className="mb-1 flex items-center gap-1 text-xs font-medium text-white/80">
+              <span>📎</span>
+              <span>{m.attachmentName}</span>
+            </div>
+          )}
+          {m.content}
+        </div>
+      ) : (
+        <div className="max-w-[90%] rounded-2xl rounded-bl-sm bg-bg-assistant border border-border px-4 py-3 text-sm text-text overflow-x-auto">
+          {m.content ? (
+            <div className="prose-chat">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {m.content}
+              </ReactMarkdown>
+            </div>
+          ) : (
+            // Empty bubble — waiting for first chunk, status renders above
+            <span className="inline-flex gap-2 items-center">
+              <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:0ms]" />
+              <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:150ms]" />
+              <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:300ms]" />
+            </span>
+          )}
+          {m.actionItems && m.actionItems.length > 0 && (
+            <div className="mt-3 pt-3 border-t border-border flex flex-col gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted/70">
+                Follow up
+              </span>
+              {m.actionItems.map((item, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => onFollowUp(item)}
+                  className="text-left text-xs font-medium text-teal hover:text-teal/80 hover:underline disabled:opacity-50"
+                >
+                  → {item}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
+
 export function ChatDrawer() {
   const { isOpen, close } = useChatDrawer();
 
   const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  // Index of the first message that is rendered (older ones are collapsed).
+  const [startIndex, setStartIndex] = useState(0);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [statusTexts, setStatusTexts] = useState<string[]>([]);
@@ -64,6 +137,7 @@ export function ChatDrawer() {
         setMessages(
           data.messages.map((m) => ({ role: m.role, content: m.content })),
         );
+        setStartIndex(Math.max(0, data.messages.length - INITIAL_VISIBLE));
       } catch {
         // Leave threadId null — send()'s getOrCreateThread() falls back to
         // resolving it lazily if the athlete sends before this settles.
@@ -126,6 +200,7 @@ export function ChatDrawer() {
       const data = await res.json();
       setThreadId(data.threadId);
       setMessages([]);
+      setStartIndex(0);
       setStatusTexts([]);
       setError(null);
     } catch {
@@ -268,6 +343,15 @@ export function ChatDrawer() {
     }
   }
 
+  // Stable identity for the memoised bubbles: always calls the latest send().
+  const sendRef = useRef(send);
+  useEffect(() => {
+    sendRef.current = send;
+  });
+  const onFollowUp = useCallback((item: string) => {
+    void sendRef.current(item);
+  }, []);
+
   return (
     <>
       {/* Backdrop */}
@@ -310,58 +394,27 @@ export function ChatDrawer() {
             </div>
           )}
 
-          {messages.map((m, i) => (
-            <div
-              key={i}
-              className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
-            >
-              {m.role === "user" ? (
-                <div className="max-w-[80%] rounded-2xl rounded-br-sm bg-orange px-4 py-3 text-sm font-semibold text-white leading-relaxed">
-                  {m.attachmentName && (
-                    <div className="mb-1 flex items-center gap-1 text-xs font-medium text-white/80">
-                      <span>📎</span>
-                      <span>{m.attachmentName}</span>
-                    </div>
-                  )}
-                  {m.content}
-                </div>
-              ) : (
-                <div className="max-w-[90%] rounded-2xl rounded-bl-sm bg-bg-assistant border border-border px-4 py-3 text-sm text-text overflow-x-auto">
-                  {m.content ? (
-                    <div className="prose-chat">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {m.content}
-                      </ReactMarkdown>
-                    </div>
-                  ) : (
-                    // Empty bubble — waiting for first chunk, status renders above
-                    <span className="inline-flex gap-2 items-center">
-                      <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:0ms]" />
-                      <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:150ms]" />
-                      <span className="w-2 h-2 rounded-full bg-teal animate-bounce [animation-delay:300ms]" />
-                    </span>
-                  )}
-                  {m.actionItems && m.actionItems.length > 0 && (
-                    <div className="mt-3 pt-3 border-t border-border flex flex-col gap-1.5">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted/70">
-                        Follow up
-                      </span>
-                      {m.actionItems.map((item, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          disabled={loading}
-                          onClick={() => send(item)}
-                          className="text-left text-xs font-medium text-teal hover:text-teal/80 hover:underline disabled:opacity-50"
-                        >
-                          → {item}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+          {startIndex > 0 && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setStartIndex((s) => Math.max(0, s - LOAD_MORE_STEP))
+                }
+                className="rounded-full border border-border px-4 py-1.5 text-xs font-medium text-muted hover:text-text hover:bg-border/40 transition-colors"
+              >
+                Show earlier messages ({startIndex} hidden)
+              </button>
             </div>
+          )}
+
+          {messages.slice(startIndex).map((m, i) => (
+            <MessageBubble
+              key={startIndex + i}
+              message={m}
+              loading={loading}
+              onFollowUp={onFollowUp}
+            />
           ))}
 
           {statusTexts.length > 0 && (
