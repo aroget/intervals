@@ -26,7 +26,15 @@ Still to check live:
 
 ## Phase 3a–3c — make the notebook drive the daily workout
 - 3a: BUILT on branch `feat/phase-3-prescriptions` (plan `plans/2026-12-01-phase-3a-prescription-infrastructure.md`, reviewed; nothing run live). To verify: the owner applies `db/migrations/phase3a_prescription_lock.sql` FIRST (the daily cycle, regenerate and push fail without the new columns), then push a workout and run the cron: `select workout_date, source, committed_at, athlete_confirmed_at from prescribed_workouts order by workout_date desc limit 5;` must show the pushed workout unchanged. Known follow-ups: the `daily_analyses` insert happens before the prescription step, so a failure there leaves an analysis without a workout until a forced run; the replan route still calls the coach for unlocked days only (locked ones are skipped before the LLM).
-- 3b: `buildAthleteContext` into daily/regenerate/replan, effects → caps, `planned_session`, illness return ramp, red-flag layer, remove `loadConversationContext`. Phase 3b must also remove the interim notebook block from `loadConversationContext` and pass effects into caps. Also: bound tightening threshold values; pain-clear rule is an `updatedAt` proxy and lifts "worse" items; `planned_session` must not override health restrictions; map `EffectThresholds` to `getThreshold` keys.
+- 3b: BUILT on branch `feat/phase-3b-planner` (plan `plans/2026-12-02-phase-3b-notebook-drives-planner.md`; nothing run live).
+  **FIRST: apply `apps/backend/db/migrations/phase3b_decision_trace.sql`. Until it is applied the daily cycle, replan and regenerate FAIL, because their writes include the `decision_trace` column.**
+  Then verify:
+  1. After the next daily run, open the dashboard and check the "Why this workout" expander shows sensible sentences.
+  2. Chat: "no hard efforts until Friday because of my knee", then regenerate today's workout: it must not be hard.
+  3. Chat: "chest pain when I run": expect the fixed safety notice (no LLM reply), an "intensity paused" item on `/notebook`; clear it there.
+  4. Red-flag numbers (`redflag.*`) and the symptom keyword list are generic defaults awaiting the clinician review.
+  Known limitations for the clinician review: (a) the pain rule has no hysteresis: pain that drops from >=4 to 3 stops restricting immediately (spec wants it to stay stopped until <=2 for 2 days), and with default thresholds the "clear" rule is effectively unreachable; (b) red-flag numbers and symptom keywords are generic defaults; (c) the Recovery Agent still does not see the notebook; (d) the chat symptom stop skips the LLM entirely.
+  Phase 3c remains.
 - 3c: progression slice (key-session ladder, goal gap check, FTP checkpoint, commit-rate reason tap, `commitProfile`). FTP lives in `sportSettings[].ftp` (bike); `icu_rolling_ftp` is the trend signal; never write FTP back automatically (check whether the API allows it before building `commitProfile`).
 - Use these completion semantics: done_paired / done_unpaired (Intervals only pairs on-target runs) / inferred commit from a name match / not_done. Today: commit rate ~0.35, completion given commit 1.0 over 90 days.
 - GATE after 3c: use it for 2–3 weeks, then decide on Phases 4–6.
