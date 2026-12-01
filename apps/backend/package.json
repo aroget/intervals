@@ -16,6 +16,7 @@
     "analyze": "tsx agents/daily.ts",
     "block-summary": "tsx agents/blockSummary.ts",
     "check:schema": "tsx scripts/checkPhase0Schema.ts",
+    "check:schema:p1": "tsx scripts/checkPhase1Schema.ts",
     "test": "vitest run"
   },
   "keywords": [],

@@ -276,3 +276,11 @@ ALTER TABLE athlete_profiles
 -- prescribed_workouts: provider, provider_event_id, committed_at, provider_sync_pending
 -- athlete_profiles: timezone
 -- pending_actions: full table incl. expires_at (previously undocumented)
+
+-- ────────────────────────────────────────────────────────────────
+-- Phase 1 additions (see db/migrations/phase1_notebook_and_settings.sql)
+-- ────────────────────────────────────────────────────────────────
+-- athlete_notebook: full table
+-- athlete_settings: full table (level, overrides, calibration)
+-- chat_messages: seq, kind, meta
+-- chat_threads: extracted_seq
