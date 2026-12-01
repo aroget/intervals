@@ -21,6 +21,9 @@
 import "dotenv/config";
 import { runSync } from "../data/sync/pipeline.js";
 import { runDailyAnalysis } from "./daily.js";
+import { expireNotebook } from "./notebook/store.js";
+import { loadProfile } from "../db/loaders.js";
+import { todayFor } from "../utils/dates.js";
 
 const ATHLETE_ID = process.env.INTERVALS_ATHLETE_ID!;
 
@@ -31,6 +34,14 @@ export async function runFullDailyCycle(
   console.log("[dailyCycle] Starting sync...");
   await runSync({ full: opts.full });
   console.log("[dailyCycle] Sync complete — starting analysis...");
+  try {
+    const profile = await loadProfile(athleteId);
+    const expired = await expireNotebook(athleteId, todayFor(profile.timezone ?? "UTC", new Date()));
+    if (expired) console.log(`[dailyCycle] Expired ${expired} notebook item(s)`);
+  } catch (err) {
+    // Best effort: the notebook table may not exist yet, and expiry must never block the daily analysis.
+    console.warn("[dailyCycle] notebook expiry skipped:", err instanceof Error ? err.message : err);
+  }
   await runDailyAnalysis(
     athleteId,
     undefined,
