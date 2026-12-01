@@ -10,9 +10,7 @@ Branch `feat/coaching-loop` (about 45 commits, not merged, not pushed). Phase 0 
 - Push today's workout from the dashboard twice: expect one Intervals event, `created: true` then `false` (the one Phase 0 live check not done; creates a real event, so you trigger it).
 - Your uncommitted change in `apps/frontend/.../dashboard/page.tsx` is still sitting in the working tree.
 - Dashboard "Your notes" block reads `athlete_comments`, which is always empty. Point it at `notes` or remove it.
-- `daily.ts` still derives "today" from UTC; switch to `todayFor(profile.timezone)`.
-- Optionally delete the duplicate `chat_summary` rows in `agent_memories` (126 and 61 on two threads, from the old bug).
-- Optionally import 2025 activity history (DB starts 2026-02-18).
+- Done 2026-12-01: duplicate `chat_summary` rows deleted (194), 2025 history imported (309 activities, 439 wellness days; activity intervals/streams not fetched).
 
 ## Phase 2 — capture and visibility (write this plan next)
 Chat tool `recordAthleteFact` replacing `saveMemory`, post-turn extractor (CAS watermark on `extracted_seq`, catch-up in the cron), summary changes, notebook-in-chat context, "What your coach knows" panel, Intervals calendar ingest (RACE/SICK/INJURED/HOLIDAY auto, NOTE as proposals; ignore the "Coach Notes"/"AI Coach Analysis" events, those are your v1), fixture evals.
