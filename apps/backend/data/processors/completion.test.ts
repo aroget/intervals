@@ -36,6 +36,14 @@ describe("classifyCompletion", () => {
     expect(classifyCompletion(rx(), [], { ...opts, excused: true }).state).toBe("excused");
     expect(classifyCompletion(rx(), [], opts).state).toBe("not_done");
   });
+  it("an uncommitted past prescription on an excused day is excused; today/future stays uncommitted", () => {
+    const ex = { ...opts, excused: true };
+    const unc = { providerEventId: null, committedAt: null };
+    expect(classifyCompletion(rx(unc), [], ex).state).toBe("excused");
+    expect(classifyCompletion(rx({ ...unc, workoutDate: "2026-12-01" }), [], ex).state).toBe("uncommitted");
+    expect(classifyCompletion(rx({ ...unc, workoutDate: "2026-12-02" }), [], ex).state).toBe("uncommitted");
+    expect(classifyCompletion(rx(unc), [], opts).state).toBe("uncommitted");
+  });
   it("omits durationRatio when durations are unknown", () => {
     expect(classifyCompletion(rx({ durationMin: null }), [{ name: "Run — easy null" }], opts).durationRatio).toBeUndefined();
   });
@@ -75,9 +83,18 @@ describe("completionRates", () => {
   it("computes commit rate and completion-given-commit with excused/pending excluded", () => {
     const states = (["done_paired", "done_paired", "done_unpaired", "not_done", "uncommitted", "uncommitted", "excused", "pending"] as const).map((state) => ({ state }));
     const r = completionRates(states);
-    expect(r).toMatchObject({ prescribed: 8, committed: 6, done: 3, donePaired: 2, doneUnpaired: 1, notDone: 1, excused: 1, pending: 1 });
-    expect(r.commitRate).toBeCloseTo(5 / 7); // excused excluded from the denominator and numerator
+    expect(r).toMatchObject({ prescribed: 8, committed: 5, done: 3, donePaired: 2, doneUnpaired: 1, notDone: 1, excused: 1, pending: 1 });
+    expect(r.commitRate).toBeCloseTo(5 / 7); // excused excluded from both sides
     expect(r.completionGivenCommit).toBeCloseTo(3 / 4);
+  });
+  it("excused rows (committed or not) leave both sides of the commit rate", () => {
+    // 2 committed done, 1 uncommitted, 2 excused (one was committed, one was not: indistinguishable by state)
+    const r = completionRates((["done_paired", "done_unpaired", "uncommitted", "excused", "excused"] as const).map((state) => ({ state })));
+    expect(r).toMatchObject({ prescribed: 5, committed: 2, excused: 2 });
+    expect(r.commitRate).toBeCloseTo(2 / 3);
+  });
+  it("returns null commit rate when everything is excused", () => {
+    expect(completionRates([{ state: "excused" }]).commitRate).toBeNull();
   });
   it("returns null ratios with no data", () => {
     expect(completionRates([])).toMatchObject({ prescribed: 0, commitRate: null, completionGivenCommit: null });

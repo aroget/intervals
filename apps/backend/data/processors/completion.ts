@@ -53,7 +53,8 @@ export function classifyCompletion(
     }
   }
 
-  if (!committed) return { state: "uncommitted" };
+  // Spec 3.11: excused past days leave the commit/completion denominators, committed or not.
+  if (!committed) return { state: opts.excused && p.workoutDate < opts.today ? "excused" : "uncommitted" };
   if (p.workoutDate >= opts.today) return { state: "pending" };
   return { state: opts.excused ? "excused" : "not_done" };
 }
@@ -83,13 +84,13 @@ export function completionRates(results: { state: CompletionState; inferredCommi
   const pending = count("pending");
   const uncommitted = count("uncommitted");
   const prescribed = results.length;
-  const committed = prescribed - uncommitted;
+  // Excused rows (committed or not; the state cannot tell) leave both sides of the commit rate, and are not counted as committed.
+  const committed = prescribed - uncommitted - excused;
   const done = donePaired + doneUnpaired;
-  // Excused days leave both sides of the commit rate (they are interruptions, not choices).
   return {
     prescribed,
     committed,
-    commitRate: ratio(committed - excused, prescribed - excused),
+    commitRate: ratio(committed, prescribed - excused),
     done,
     donePaired,
     doneUnpaired,
