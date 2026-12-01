@@ -41,6 +41,36 @@ describe("classifyCompletion", () => {
   });
 });
 
+describe("inferred commits (never linked, but the activity carries the pushed name)", () => {
+  it("uncommitted + name match -> done_unpaired with inferredCommit", () => {
+    const r = classifyCompletion(rx({ committedAt: null, providerEventId: null }), [{ name: "Run — easy 50min", durationSecs: 3000 }], opts);
+    expect(r).toMatchObject({ state: "done_unpaired", inferredCommit: true, activityName: "Run — easy 50min" });
+    expect(r.durationRatio).toBeCloseTo(50 / 50);
+  });
+  it("uncommitted + non-matching activity stays uncommitted", () => {
+    expect(classifyCompletion(rx({ committedAt: null, providerEventId: null }), [{ name: "Indoor Cycling" }], opts).state).toBe("uncommitted");
+  });
+  it("committed + paired is unchanged and not inferred", () => {
+    const r = classifyCompletion(rx(), [{ name: "x", pairedEventId: "E1" }], opts);
+    expect(r.state).toBe("done_paired");
+    expect(r.inferredCommit).toBeUndefined();
+  });
+  it("committed + name match is not flagged inferred", () => {
+    expect(classifyCompletion(rx(), [{ name: "Run — easy 50min" }], opts).inferredCommit).toBeUndefined();
+  });
+  it("rates count inferredCommits and include them in committed/commitRate", () => {
+    const r = completionRates([
+      { state: "done_unpaired", inferredCommit: true },
+      { state: "done_paired" },
+      { state: "uncommitted" },
+      { state: "uncommitted" },
+    ]);
+    expect(r).toMatchObject({ inferredCommits: 1, committed: 2, prescribed: 4, done: 2 });
+    expect(r.commitRate).toBeCloseTo(0.5);
+    expect(r.completionGivenCommit).toBe(1);
+  });
+});
+
 describe("completionRates", () => {
   it("computes commit rate and completion-given-commit with excused/pending excluded", () => {
     const states = (["done_paired", "done_paired", "done_unpaired", "not_done", "uncommitted", "uncommitted", "excused", "pending"] as const).map((state) => ({ state }));

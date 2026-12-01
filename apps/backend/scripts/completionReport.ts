@@ -60,8 +60,9 @@ for (const p of rx ?? []) {
 const rates = completionRates(rows.map((x) => x.r));
 console.log(`${from} → ${today} (${days} days), non-rest prescriptions`);
 console.log(rates);
+console.log("inferredCommits (name match, never linked to an Intervals event):", rates.inferredCommits);
 console.log("commitRate:", rates.commitRate === null ? "n/a" : rates.commitRate.toFixed(2), "| completionGivenCommit:", rates.completionGivenCommit === null ? "n/a" : rates.completionGivenCommit.toFixed(2));
 const unpaired = rows.filter((x) => x.r.state === "done_unpaired").sort((a, b) => a.date.localeCompare(b.date));
 console.log(`\ndone_unpaired (done, but Intervals did not pair — off target): ${unpaired.length}`);
-for (const u of unpaired) console.log(`  ${u.date}  ${u.r.activityName}  durationRatio=${u.r.durationRatio?.toFixed(2) ?? "n/a"}`);
+for (const u of unpaired) console.log(`  ${u.date}  ${u.r.activityName}  durationRatio=${u.r.durationRatio?.toFixed(2) ?? "n/a"}${u.r.inferredCommit ? "  [inferred commit]" : ""}`);
 process.exit(0);

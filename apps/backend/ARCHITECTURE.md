@@ -92,7 +92,7 @@ this codebase currently tracks actual cache hit rate.)
 
 ## Completion
 
-`data/processors/completion.ts` classifies a committed prescription as done_paired / done_unpaired / not_done (trust Intervals pairing; fall back to the pushed workout's name, since Intervals does not pair a workout executed off-target) and `pnpm report:completion` prints the rates (read-only).
+`data/processors/completion.ts` classifies a committed prescription as done_paired / done_unpaired / not_done (trust Intervals pairing; fall back to the pushed workout's name, since Intervals does not pair a workout executed off-target) and `pnpm report:completion` prints the rates (read-only). A name match on a prescription that was never linked counts as an inferred commit (`inferredCommit`, counted in `inferredCommits`).
 
 ## HTTP routes (`api/routes/*.ts`, mounted in `api/index.ts`)
 

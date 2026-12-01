@@ -20,6 +20,8 @@ export interface CompletionResult {
   state: CompletionState;
   activityName?: string;
   durationRatio?: number;
+  /** The prescription was never linked to an Intervals event, but an activity carries the pushed workout's name. */
+  inferredCommit?: boolean;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[—–-]/g, "-").replace(/\s+/g, " ").trim();
@@ -29,9 +31,9 @@ export function classifyCompletion(
   activitiesOnDate: CompletionActivity[],
   opts: { today: string; excused: boolean },
 ): CompletionResult {
-  if (!p.committedAt || !p.providerEventId) return { state: "uncommitted" };
+  const committed = !!p.committedAt && !!p.providerEventId;
 
-  if (activitiesOnDate.some((a) => a.pairedEventId != null && String(a.pairedEventId) === String(p.providerEventId))) {
+  if (committed && activitiesOnDate.some((a) => a.pairedEventId != null && String(a.pairedEventId) === String(p.providerEventId))) {
     return { state: "done_paired" };
   }
 
@@ -44,10 +46,13 @@ export function classifyCompletion(
         state: "done_unpaired",
         activityName: hit.name ?? undefined,
         ...(minutes && p.durationMin ? { durationRatio: minutes / p.durationMin } : {}),
+        // Pushed but the Intervals event is gone, so it was never linked: the name match proves the commit.
+        ...(committed ? {} : { inferredCommit: true }),
       };
     }
   }
 
+  if (!committed) return { state: "uncommitted" };
   if (p.workoutDate >= opts.today) return { state: "pending" };
   return { state: opts.excused ? "excused" : "not_done" };
 }
@@ -63,11 +68,12 @@ export interface CompletionRates {
   completionGivenCommit: number | null;
   excused: number;
   pending: number;
+  inferredCommits: number;
 }
 
 const ratio = (n: number, d: number) => (d > 0 ? n / d : null);
 
-export function completionRates(results: { state: CompletionState }[]): CompletionRates {
+export function completionRates(results: { state: CompletionState; inferredCommit?: boolean }[]): CompletionRates {
   const count = (s: CompletionState) => results.filter((r) => r.state === s).length;
   const donePaired = count("done_paired");
   const doneUnpaired = count("done_unpaired");
@@ -90,5 +96,6 @@ export function completionRates(results: { state: CompletionState }[]): Completi
     completionGivenCommit: ratio(done, done + notDone),
     excused,
     pending,
+    inferredCommits: results.filter((r) => r.inferredCommit).length,
   };
 }
