@@ -14,7 +14,7 @@ import { runCoachAgent } from "../../agents/coach/agent.js";
 import { intervalsCommitDeps } from "../../data/intervals/commitDeps.js";
 import { commitPrescription } from "../../data/intervals/commit.js";
 import { db } from "../../db/client.js";
-import { getTodayDate } from "../../utils/dates.js";
+import { getTodayDate, isIsoDate } from "../../utils/dates.js";
 import type { CoachOutput } from "../../agents/coach/schema.js";
 
 const workout = new Hono();
@@ -101,7 +101,16 @@ workout.post("/:athleteId/generate", async (c) => {
  */
 workout.post("/:athleteId/push", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const body = await c.req.json<{ workout?: CoachOutput; date?: string }>();
+  let body: { workout?: CoachOutput; date?: string };
+  try {
+    body = await c.req.json<{ workout?: CoachOutput; date?: string }>();
+  } catch {
+    return c.json({ error: "Request body must be valid JSON" }, 400);
+  }
+  if (!body || typeof body !== "object") return c.json({ error: "Request body must be a JSON object" }, 400);
+  if (body.date !== undefined && !isIsoDate(body.date)) {
+    return c.json({ error: "date must be a valid YYYY-MM-DD date" }, 400);
+  }
   const date = body.date ?? getTodayDate();
 
   const [existing] = await loadPrescribedWorkouts(athleteId, { from: date, to: date });
