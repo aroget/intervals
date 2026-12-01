@@ -97,7 +97,8 @@ const SPORT_TYPE_MAP: Record<string, string> = {
 };
 
 export interface IntervalsEvent {
-  id: string;
+  // Intervals returns numeric ids; callers persisting to TEXT must String() it.
+  id: string | number;
   start_date_local: string;
   name: string;
   type: string;
@@ -176,8 +177,7 @@ export async function fetchEvents(oldest: string, newest: string): Promise<Inter
 export async function findEventByExternalId(date: string, externalId: string): Promise<IntervalsEvent | null> {
   const events = await fetchEvents(date, date);
   const hit = events.find((e) => e.external_id === externalId);
-  // id is passed through as returned by the API (number or string).
-  return hit ? ({ id: hit.id, start_date_local: hit.start_date_local, name: hit.name, type: "" } as unknown as IntervalsEvent) : null;
+  return hit ? { id: hit.id, start_date_local: hit.start_date_local, name: hit.name, type: "" } : null;
 }
 
 export interface IntervalsWellness {
