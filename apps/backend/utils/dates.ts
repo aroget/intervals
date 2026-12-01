@@ -57,3 +57,27 @@ export function daysBetween(startDate: string, endDate: string): number {
   const end = parseDate(endDate);
   return Math.floor((end.getTime() - start.getTime()) / 86_400_000);
 }
+
+/** Add (or subtract) calendar days from a YYYY-MM-DD date (UTC arithmetic, DST-proof). */
+export function addDays(date: string, n: number): string {
+  const d = parseDate(date);
+  d.setUTCDate(d.getUTCDate() + n);
+  return formatDate(d);
+}
+
+/**
+ * The athlete-local calendar date (YYYY-MM-DD) for `now` in IANA `timeZone`.
+ * Falls back to the UTC date if the zone is invalid. `now` is injectable for tests.
+ */
+export function todayFor(timeZone: string, now: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+  } catch {
+    return formatDate(now);
+  }
+}

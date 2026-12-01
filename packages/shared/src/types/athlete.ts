@@ -17,4 +17,5 @@ export interface AthleteProfile {
   maxHrCycling: number | null; // Max HR for cycling (bpm)
   maxHrRunning: number | null; // Max HR for running (bpm)
   weightKg: number | null; // Athlete body weight in kg
+  timezone?: string; // IANA timezone, e.g. "Europe/Berlin" (default "UTC")
 }

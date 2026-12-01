@@ -65,6 +65,7 @@ export async function loadProfile(athleteId: string): Promise<AthleteProfile> {
     maxHrCycling: data.max_hr_cycling ?? null,
     maxHrRunning: data.max_hr_running ?? null,
     weightKg: data.weight_kg ?? null,
+    timezone: (data.timezone as string | undefined) ?? "UTC",
   };
 }
 
