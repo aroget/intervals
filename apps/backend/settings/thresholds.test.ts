@@ -68,3 +68,26 @@ describe("thresholdValue bounds", () => {
     expect(thresholdValue("notebook.illness_return_days", d(99))).toBeLessThanOrEqual(14);
   });
 });
+
+describe("redflag thresholds", () => {
+  const cases = [
+    ["redflag.rhr_soft_delta_bpm", 5, 3, 12],
+    ["redflag.rhr_soft_days", 2, 1, 5],
+    ["redflag.rhr_hard_delta_bpm", 10, 8, 15],
+    ["redflag.rhr_hard_days", 3, 2, 6],
+    ["redflag.hrv_soft_sd", 1.5, 1, 2.5],
+    ["redflag.hrv_soft_days", 5, 3, 9],
+    ["redflag.soft_to_hard_days", 7, 5, 12],
+  ] as const;
+  for (const [key, def, tighter, looser] of cases) {
+    it(`${key}: default ${def}, loosening ignored, tightening kept`, () => {
+      expect(thresholdValue(key, DEFAULT_SETTINGS)).toBe(def);
+      expect(thresholdValue(key, { overrides: { [key]: looser } })).toBe(def);
+      expect(thresholdValue(key, { overrides: { [key]: tighter } })).toBe(tighter);
+    });
+  }
+  it("clamps a tightening override into bounds", () => {
+    expect(thresholdValue("redflag.rhr_soft_delta_bpm", { overrides: { "redflag.rhr_soft_delta_bpm": 0 } })).toBe(2);
+    expect(thresholdValue("redflag.hrv_soft_sd", { overrides: { "redflag.hrv_soft_sd": 0.1 } })).toBe(0.5);
+  });
+});

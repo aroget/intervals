@@ -36,6 +36,14 @@ export const THRESHOLDS = {
   "notebook.illness_return_cap_fraction": { default: 0.6, bounds: [0.2, 1], safety: "lower_is_safer" },
   // Health items at/above this severity need athlete-quoted evidence to be resolved by the LLM.
   "notebook.health_evidence_min_severity": { default: 4, bounds: [1, 10], safety: "lower_is_safer" },
+  // Physiological red flags (spec 3.11): resting HR / HRV against the athlete's own baseline. Lower is safer (earlier flag).
+  "redflag.rhr_soft_delta_bpm": { default: 5, bounds: [2, 20], safety: "lower_is_safer" },
+  "redflag.rhr_soft_days": { default: 2, bounds: [1, 14], safety: "lower_is_safer" },
+  "redflag.rhr_hard_delta_bpm": { default: 10, bounds: [2, 20], safety: "lower_is_safer" },
+  "redflag.rhr_hard_days": { default: 3, bounds: [1, 14], safety: "lower_is_safer" },
+  "redflag.hrv_soft_sd": { default: 1.5, bounds: [0.5, 3], safety: "lower_is_safer" },
+  "redflag.hrv_soft_days": { default: 5, bounds: [1, 14], safety: "lower_is_safer" },
+  "redflag.soft_to_hard_days": { default: 7, bounds: [1, 14], safety: "lower_is_safer" },
   // More than this many excused days in a 4-week block prompts a check-in.
   "notebook.excused_days_checkin": { default: 7, levels: { beginner: 5 } },
 } as const satisfies Record<string, ThresholdDef>;
