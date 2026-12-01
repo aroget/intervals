@@ -44,6 +44,7 @@ export async function runCoachAgent(params: {
   milestoneProgress?: MilestoneProgress[] | null;
   recoveryPatterns?: RecoveryPattern[] | null;
   recentKeySessions?: SessionExecutionSummary[] | null;
+  conversationContext?: string | null;
 }): Promise<CoachOutput> {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
 
@@ -73,6 +74,7 @@ export async function runCoachAgent(params: {
           milestoneProgress: params.milestoneProgress,
           recoveryPatterns: params.recoveryPatterns,
           recentKeySessions: params.recentKeySessions,
+          conversationContext: params.conversationContext,
         }),
       },
     ],

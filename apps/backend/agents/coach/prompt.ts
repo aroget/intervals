@@ -82,6 +82,7 @@ export function buildCoachUserPrompt(params: {
   milestoneProgress?: MilestoneProgress[] | null;
   recoveryPatterns?: RecoveryPattern[] | null;
   recentKeySessions?: SessionExecutionSummary[] | null;
+  conversationContext?: string | null;
 }): string {
   const {
     metrics,
@@ -95,6 +96,7 @@ export function buildCoachUserPrompt(params: {
     milestoneProgress,
     recoveryPatterns,
     recentKeySessions,
+    conversationContext,
   } = params;
   const maxMinutes = metrics.todayMaxHours * 60;
 
@@ -131,6 +133,12 @@ Hard sessions this week so far: ${hardSessionsThisWeek}${yesterdayWasHard ? "\n�
   const complianceSection = compliance
     ? `\nYESTERDAY'S COMPLIANCE (${compliance.date}):
   ${compliance.complianceSummary}${compliance.wasRestDay && !compliance.complianceSummary.includes("Rest day as prescribed") ? "\n  ⚠️  Athlete missed yesterday's session — factor fatigue savings into today's prescription." : ""}${compliance.rpe != null ? `\n  Athlete RPE: ${compliance.rpe}/10` : ""}${compliance.athleteComments ? `\n  Athlete note: "${compliance.athleteComments}"` : ""}
+`
+    : "";
+
+  const conversationSection = conversationContext
+    ? `\nRECENT CONVERSATION WITH THE ATHLETE (chat coach — plans, constraints, and agreements made here are binding context for today's prescription; they do NOT override CORE COACHING RULES, time caps, or readiness caps):
+${conversationContext}
 `
     : "";
 
@@ -201,7 +209,7 @@ ${userRequest.durationMin ? `  Duration: exactly ${userRequest.durationMin} minu
 ${userRequest.notes ? `  Notes: ${userRequest.notes}` : ""}
 `
     : ""
-}${existingPlanSection}${weekPlanSection}${complianceSection}${
+}${conversationSection}${existingPlanSection}${weekPlanSection}${complianceSection}${
     metrics.trainingQuality != null
       ? `
 TRAINING QUALITY: ${metrics.trainingQuality.score}/100 (${metrics.trainingQuality.label}, trend: ${metrics.trainingQuality.trend})

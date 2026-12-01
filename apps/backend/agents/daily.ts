@@ -14,6 +14,7 @@
  *         compliance-flag columns), goal_milestones.status (sole writer —
  *         blockSummary.ts owns .checkpoints, see its header), agent_memories.
  */
+import { loadConversationContext } from "./chat/conversationContext.js";
 import "dotenv/config";
 import { db } from "../db/client.js";
 import {
@@ -428,6 +429,7 @@ export async function runDailyAnalysis(
     milestoneProgress,
     recoveryPatterns,
     recentKeySessions,
+    conversationContext: await loadConversationContext(athleteId),
   });
   console.log(
     `[daily] Workout: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,

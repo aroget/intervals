@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { loadConversationContext } from "../../agents/chat/conversationContext.js";
 import {
   loadProfile,
   loadWellness,
@@ -80,6 +81,7 @@ workout.post("/:athleteId/generate", async (c) => {
     today,
     userRequest: { sport, durationMin, notes },
     recentKeySessions,
+    conversationContext: await loadConversationContext(athleteId),
   });
 
   return c.json({ workout: generated, recovery });

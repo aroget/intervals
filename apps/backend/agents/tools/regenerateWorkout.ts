@@ -1,4 +1,5 @@
 import { db } from "../../db/client.js";
+import { loadConversationContext } from "../chat/conversationContext.js";
 import {
   loadProfile,
   loadWellness,
@@ -96,6 +97,7 @@ export async function applyRegenerateWorkout({
       userRequest: { notes },
       upcomingWorkouts,
       recentKeySessions,
+      conversationContext: await loadConversationContext(athleteId),
     });
 
     // Delete existing prescription for this date, then insert the new one
