@@ -9,7 +9,6 @@ Branch `feat/coaching-loop` (about 45 commits, not merged, not pushed). Phase 0 
 ## Small things to close first
 - Push today's workout from the dashboard twice: expect one Intervals event, `created: true` then `false` (the one Phase 0 live check not done; creates a real event, so you trigger it).
 - Your uncommitted change in `apps/frontend/.../dashboard/page.tsx` is still sitting in the working tree.
-- Dashboard "Your notes" block reads `athlete_comments`, which is always empty. Point it at `notes` or remove it.
 - Done 2026-12-01: duplicate `chat_summary` rows deleted (194), 2025 history imported (309 activities, 439 wellness days; activity intervals/streams not fetched).
 
 ## Phase 2 — capture and visibility (write this plan next)

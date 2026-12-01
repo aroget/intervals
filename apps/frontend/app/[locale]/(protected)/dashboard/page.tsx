@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import useSWR from "swr";
 import { useTranslations } from "next-intl";
 import { WorkoutChart, WorkoutBadge } from "@/components/WorkoutChart";
@@ -8,7 +8,6 @@ import TrainingQualityCard from "@/components/TrainingQualityCard";
 import GoalHealthBanner from "@/components/GoalHealthBanner";
 import GoalMilestonesCard from "@/components/GoalMilestonesCard";
 import { API_URL, ATHLETE_ID, fetcher } from "@/lib/api";
-import { formatDuration, formatDistance, formatKcal } from "@/lib/formatters";
 import {
   SPORT_ICONS,
   READINESS_COLORS,
@@ -87,7 +86,6 @@ interface Activity {
   decoupling: number | null;
   elevation_m: number | null;
   rpe: number | null;
-  athlete_comments: string | null;
 }
 
 interface SportProgress {
@@ -301,264 +299,6 @@ function ErrorCard({
   );
 }
 
-// ── Activity Modal ────────────────────────────────────────────────────────────
-
-function ActivityModal({
-  activity,
-  onClose,
-}: {
-  activity: Activity;
-  onClose: () => void;
-}) {
-  const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
-  const [loadingAi, setLoadingAi] = useState(false);
-
-  useEffect(() => {
-    setLoadingAi(true);
-    fetch(`${API_URL}/analysis/${ATHLETE_ID}/activity-analysis/${activity.id}`)
-      .then((r: any) => r.json())
-      .then((d) => setAiAnalysis(d.analysis ?? null))
-      .catch(() => setAiAnalysis(null))
-      .finally(() => setLoadingAi(false));
-  }, [activity.id]);
-
-  // Close on Escape
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [onClose]);
-
-  const dateLabel = new Date(
-    activity.activity_date + "T00:00:00",
-  ).toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-lg bg-bg-card border border-border rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
-        {/* Modal header */}
-        <div className="sticky top-0 bg-bg-card border-b border-border px-6 py-4 flex items-start justify-between gap-4 rounded-t-2xl">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xl">
-                {SPORT_ICONS[activity.sport] ?? "🏅"}
-              </span>
-              <h2 className="font-bold text-text text-base">
-                {activity.name ?? activity.sport}
-              </h2>
-            </div>
-            <p className="text-muted text-xs mt-0.5">{dateLabel}</p>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-muted hover:text-text transition-colors p-1 rounded-lg"
-            aria-label="Close"
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
-
-        <div className="px-6 py-5 space-y-5">
-          {/* Key metrics grid */}
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              {
-                label: "Duration",
-                value: formatDuration(activity.duration_secs),
-              },
-              { label: "Distance", value: formatDistance(activity.distance_m) },
-              { label: "Energy", value: formatKcal(activity.joules) },
-              {
-                label: "TSS",
-                value:
-                  activity.tss != null
-                    ? Math.round(activity.tss).toString()
-                    : "—",
-              },
-              {
-                label: "IF",
-                value:
-                  activity.intensity_factor != null
-                    ? activity.intensity_factor.toFixed(2)
-                    : "—",
-              },
-              {
-                label: "RPE",
-                value: activity.rpe != null ? `${activity.rpe}/10` : "—",
-              },
-              {
-                label: "Avg HR",
-                value:
-                  activity.avg_hr != null
-                    ? `${Math.round(activity.avg_hr)} bpm`
-                    : "—",
-              },
-              {
-                label: "Avg Power",
-                value:
-                  activity.avg_power != null
-                    ? `${Math.round(activity.avg_power)} W`
-                    : "—",
-              },
-              {
-                label: "Decoupling",
-                value:
-                  activity.decoupling != null
-                    ? `${activity.decoupling.toFixed(1)}%`
-                    : "—",
-              },
-              {
-                label: "Elevation",
-                value:
-                  activity.elevation_m != null
-                    ? `${Math.round(activity.elevation_m)} m`
-                    : "—",
-              },
-              {
-                label: "ATL",
-                value:
-                  activity.atl != null
-                    ? Math.round(activity.atl).toString()
-                    : "—",
-              },
-              {
-                label: "CTL",
-                value:
-                  activity.ctl != null
-                    ? Math.round(activity.ctl).toString()
-                    : "—",
-              },
-            ]
-              .filter(({ value }) => value !== "—")
-              .map(({ label, value }) => (
-                <div key={label} className="bg-bg rounded-xl p-3 text-center">
-                  <p className="text-muted text-[10px] font-semibold uppercase tracking-widest">
-                    {label}
-                  </p>
-                  <p className="text-text font-semibold text-sm mt-0.5 tabular-nums">
-                    {value}
-                  </p>
-                </div>
-              ))}
-          </div>
-
-          {/* Athlete notes */}
-          {activity.athlete_comments && (
-            <div className="bg-bg rounded-xl px-4 py-3">
-              <p className="text-muted text-xs font-semibold uppercase tracking-widest mb-1">
-                Your notes
-              </p>
-              <p className="text-text text-sm leading-relaxed">
-                {activity.athlete_comments}
-              </p>
-            </div>
-          )}
-
-          {/* AI post-workout analysis */}
-          <div className="border-t border-border pt-4 space-y-2">
-            <p className="text-muted text-xs font-semibold uppercase tracking-widest">
-              Coach Analysis
-            </p>
-            {loadingAi ? (
-              <div className="flex items-center gap-2 text-muted text-sm animate-pulse">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-teal animate-bounce [animation-delay:-0.3s]" />
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-teal animate-bounce [animation-delay:-0.15s]" />
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-teal animate-bounce" />
-                <span className="ml-1">Analyzing…</span>
-              </div>
-            ) : aiAnalysis ? (
-              <p className="text-text text-sm leading-relaxed">{aiAnalysis}</p>
-            ) : (
-              <p className="text-muted text-sm">No analysis available.</p>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Recent Activity Row ───────────────────────────────────────────────────────
-
-function ActivityRow({
-  activity,
-  onClick,
-}: {
-  activity: Activity;
-  onClick: () => void;
-}) {
-  const date = new Date(activity.activity_date + "T00:00:00");
-  const dayLabel = date.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-
-  return (
-    <button
-      onClick={onClick}
-      className="w-full flex items-center gap-4 px-4 py-3 rounded-xl border border-border hover:border-teal hover:bg-[var(--bg-assistant)] transition-colors text-left group"
-    >
-      <span className="text-xl shrink-0">
-        {SPORT_ICONS[activity.sport] ?? "🏅"}
-      </span>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-baseline gap-2">
-          <span className="font-semibold text-text text-sm capitalize">
-            {activity.sport}
-          </span>
-          {activity.name && activity.name !== activity.sport && (
-            <span className="text-muted text-xs truncate">{activity.name}</span>
-          )}
-        </div>
-        <p className="text-muted text-xs mt-0.5">{dayLabel}</p>
-      </div>
-      <div className="flex items-center gap-3 shrink-0">
-        {activity.tss != null && (
-          <span className="text-xs text-muted font-medium tabular-nums">
-            {Math.round(activity.tss)} TSS
-          </span>
-        )}
-        <span className="text-orange text-sm font-semibold tabular-nums">
-          {formatDuration(activity.duration_secs)}
-        </span>
-        <svg
-          className="w-4 h-4 text-muted group-hover:text-teal transition-colors"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-        </svg>
-      </div>
-    </button>
-  );
-}
-
 // ── Main DashboardPage ────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
@@ -620,9 +360,6 @@ export default function DashboardPage() {
   });
 
   const [analyzingToday, setAnalyzingToday] = useState(false);
-  const [selectedActivity, setSelectedActivity] = useState<Activity | null>(
-    null,
-  );
 
   useEffect(() => {
     if (!isLoading && data && !data.workout && !analyzingToday) {
@@ -633,8 +370,6 @@ export default function DashboardPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, isLoading, analyzingToday]);
-
-  const closeModal = useCallback(() => setSelectedActivity(null), []);
 
   const allDays = wellnessData?.wellness ?? [];
   const today = allDays[0] ?? null;
@@ -712,11 +447,6 @@ export default function DashboardPage() {
 
   return (
     <>
-      {/* Activity detail modal */}
-      {selectedActivity && (
-        <ActivityModal activity={selectedActivity} onClose={closeModal} />
-      )}
-
       <div className="min-h-screen bg-bg px-4 py-8">
         <div className="max-w-2xl mx-auto space-y-6">
           {/* Health Metrics Card */}
