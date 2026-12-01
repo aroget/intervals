@@ -11,22 +11,22 @@ Branch `feat/coaching-loop` (about 45 commits, not merged, not pushed). Phase 0 
 - Your uncommitted change in `apps/frontend/.../dashboard/page.tsx` is still sitting in the working tree.
 - Done 2026-12-01: duplicate `chat_summary` rows deleted (194), 2025 history imported (309 activities, 439 wellness days; activity intervals/streams not fetched).
 
-## Phase 2 — capture and visibility
-Plan written (2026-12-01): `plans/2026-12-01-phase-2-capture-and-visibility.md` (11 tasks, branch `feat/phase-2-capture`). Next: execute it with subagent-driven development; the owner applies the Task 1 migration first. Original scope notes below.
-Chat tool `recordAthleteFact` replacing `saveMemory`, post-turn extractor (CAS watermark on `extracted_seq`, catch-up in the cron), summary changes, notebook-in-chat context, "What your coach knows" panel, Intervals calendar ingest (RACE/SICK/INJURED/HOLIDAY auto, NOTE as proposals; ignore the "Coach Notes"/"AI Coach Analysis" events, those are your v1), fixture evals.
+## Phase 2 built — what is left to verify live
+Built on branch `feat/phase-2-capture` (plan: `plans/2026-12-01-phase-2-capture-and-visibility.md`); the migration is applied (2026-12-01). The "must be done before any LLM can write the notebook" safety items from Phase 1 are done: evidence tied to the item (verbatim quote plus a shared content word), default severity for LLM-added health items, `isMissingTableError` narrowed, concurrent-add race closed by a unique index, per-op failure collection. Backend auth stays deferred by owner decision (see above).
 
-**Must be done before any LLM can write the notebook (carried from Phase 1 reviews):**
-- Backend auth: deferred by owner decision (see above). Not a Phase 2 blocker.
-- Evidence rule for resolving health items is too loose: any 12+ char quote from any athlete message passes. Tie it to the item (shared content word, stopwords) or add a second-pass check.
-- Gate LLM-added health items that have no severity (currently never gated); extractor must default severity.
-- `isMissingTableError` (settings/) should match only codes `42P01`/`PGRST205` plus exact fallback messages, so a permission error can't silently reset tightened safety thresholds.
-- Concurrent-add race: partial unique index on active items, or per-athlete lock.
-- Per-op failure collection in `applyNotebookOps` (currently a mid-batch DB error returns 500 and loses `applied`).
-- Minor: `normText` strips punctuation without a space; add-dedupe ignores the batch working copy; `sourceMessageAt` is unvalidated.
+Still to check live:
+1. `pnpm check:extraction-lease` (backend): already passed once on 2026-12-01; re-run after any change to the runner.
+2. `pnpm eval:extractor` (backend): pass rate should be >= 85%. Uses the real model and costs tokens, so you run it.
+3. Set the calendar ignore list so your old coach-notes events are not proposed:
+   `INSERT INTO athlete_settings (athlete_id, calendar_ignore_names) VALUES ('<athlete id>', ARRAY['<name of your old coach-notes events>']) ON CONFLICT (athlete_id) DO UPDATE SET calendar_ignore_names = EXCLUDED.calendar_ignore_names;`
+4. Seed from the 77 legacy notes: `pnpm seed:notebook-from-notes --out notes.json` (real model, reads your data), edit the file, then `--apply notes.json`.
+5. Chat check: tell the coach "my left knee has been sore since Sunday" and confirm an item appears on `/en/notebook`.
+6. Manual check of the notebook page: edit, resolve, add an item, accept/decline a calendar proposal.
+7. Trigger `POST /notebook/:athleteId/sync-calendar` once and confirm RACE/SICK/INJURED/HOLIDAY events are ingested and NOTE events show up as proposals.
 
 ## Phase 3a–3c — make the notebook drive the daily workout
 - 3a: `savePrescription` single write path, single lock rule (committed or confirmed workouts only change by a safety trigger or explicit action), `structured()` validator hook + safe fallback, `provider_sync_pending` writers and `reconcileCommitted()`. Fixes daily runs / regenerate / replans overwriting workouts you already pushed.
-- 3b: `buildAthleteContext` into daily/regenerate/replan, effects → caps, `planned_session`, illness return ramp, red-flag layer, remove `loadConversationContext`. Also: bound tightening threshold values; pain-clear rule is an `updatedAt` proxy and lifts "worse" items; `planned_session` must not override health restrictions; map `EffectThresholds` to `getThreshold` keys.
+- 3b: `buildAthleteContext` into daily/regenerate/replan, effects → caps, `planned_session`, illness return ramp, red-flag layer, remove `loadConversationContext`. Phase 3b must also remove the interim notebook block from `loadConversationContext` and pass effects into caps. Also: bound tightening threshold values; pain-clear rule is an `updatedAt` proxy and lifts "worse" items; `planned_session` must not override health restrictions; map `EffectThresholds` to `getThreshold` keys.
 - 3c: progression slice (key-session ladder, goal gap check, FTP checkpoint, commit-rate reason tap, `commitProfile`). FTP lives in `sportSettings[].ftp` (bike); `icu_rolling_ftp` is the trend signal; never write FTP back automatically (check whether the API allows it before building `commitProfile`).
 - Use these completion semantics: done_paired / done_unpaired (Intervals only pairs on-target runs) / inferred commit from a name match / not_done. Today: commit rate ~0.35, completion given commit 1.0 over 90 days.
 - GATE after 3c: use it for 2–3 weeks, then decide on Phases 4–6.

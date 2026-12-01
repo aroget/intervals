@@ -8,6 +8,7 @@
     "predev": "cd ../.. && pnpm --filter @intervals/shared build && pnpm --filter @intervals/brand build && pnpm --filter @intervals/constants build",
     "dev": "tsx watch index.ts",
     "eval:extractor": "tsx scripts/evalExtractor.ts",
+    "seed:notebook-from-notes": "tsx scripts/proposeNotebookFromNotes.ts",
     "check:extraction-lease": "tsx scripts/checkExtractionLease.ts",
     "test:tz": "TZ=America/Los_Angeles vitest run data/processors/cycleTracker.test.ts",
     "morningsync": "pnpm daily-cycle",

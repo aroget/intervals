@@ -131,9 +131,33 @@ more than one **W** entry means the columns are split — see the note.
 | `pending_actions` | `agents/tools/pendingActions.ts` | `confirmAction.ts` | `expires_at` set explicitly (default 30 min, configurable per proposal). |
 | `agent_memories` | daily.ts, chat/agent.ts (saveMemory tool + thread-summary), memory/embedder.ts | chat/agent.ts only (direct recency query + `match_memories` semantic search) | **Not read by daily.ts/coach/agent.ts directly (the Coach Agent only gets recent chat/notes via `loadConversationContext`, interim)** — this is the biggest gap if you want the Coach Agent itself to "remember" things across days; today only chat surfaces it. |
 
+## Phase 2 — capture and visibility
+
+Three ways facts reach `athlete_notebook`, all through one write path:
+
+```
+chat tool recordAthleteFact ─┐   (agents/tools/recordAthleteFact.ts → toolOps.ts: toNotebookOps)
+post-turn extractor ─────────┼─► applyNotebookOps (store.ts) → pure planNotebookOps (ops.ts) → DB
+calendar ingest / UI edits ──┘   (actor: llm | athlete_ui; the evidence rules below apply to the llm actor)
+```
+
+`applyNotebookOps` returns `{ applied, rejected, failed }`: `rejected` are pure-check refusals (`invalid`, `unknown_id`, `not_active`, `duplicate`, `bad_dates`, `evidence_required`), `failed` are per-op DB errors (collected, so one failure no longer loses the rest of the batch). A partial unique index on active items turns an exact concurrent duplicate add into a `duplicate`.
+
+**Evidence rules (LLM actor only, `ops.ts`).** Resolving or relaxing an injury/illness item that is safety-protected (health-like AND severity >= `evidenceMinSeverity`, or worsening, or carrying a restrictive effect) needs `evidence`: a verbatim quote (>= 12 chars, >= 2 words, case/punctuation-insensitive, whole words) of an athlete message from this turn/batch AND it must share a content word with the item. An LLM-added health item with no severity gets `evidenceMinSeverity` as its default, so it is gated like any serious one. `recordAthleteFact` also returns `conflicts` (upcoming prescribed workouts that clash with what was just saved, `notebook/conflicts.ts`).
+
+**Extractor.** `agents/notebook/extractor.ts` is pure (`extractOps`, `NOTEBOOK_VOCABULARY`; LLM injected). `extractionRunner.ts` is the glue: `runExtractionForThread` reads `chat_messages` with `kind = 'chat'` and `seq > chat_threads.extracted_seq` (max 60), claims a 5-minute lease (`extraction_lease_until`, conditional on the watermark being unchanged, so concurrent runs yield one winner), extracts, applies with actor `llm`, and only then advances `extracted_seq` (compare-and-set). Any failure (LLM error, a failed write, watermark write) releases the lease and keeps the watermark, so the next run retries; adds are de-duplicated and updates/resolves are idempotent. Logs carry counts and error class only, never message text. Triggers: after `done` in `api/routes/chat.ts` (awaited post-stream, errors swallowed), `startNewThread` (agents/chat/threads.ts, fire-and-forget for the previous thread), and `runFullDailyCycle` via `runExtractionCatchUp` (threads touched in the last 7 days, up to 5 batches each). Model: `LLM_EXTRACT_MODEL` (falls back to the default model). The rolling/thread summaries are conversation-only; facts live in the notebook.
+
+**Notebook in context.** Chat gets `renderNotebookBlock` (agents/chat/notebookContext.ts) in the volatile slot (`buildCrossSessionSystemMessage`) and in `getThreadContext` for the summary fold prompt; each item carries a `[#xxxxxxxx]` ref the tool can target. The old `saveMemory` tool is gone; legacy `agent_memories` rows of type `note` are no longer retrieved by chat (`pnpm seed:notebook-from-notes` proposes notebook items from them; `--out` writes a file for review, `--apply` adds the edited file; never run unattended). The daily planner still gets the interim `loadConversationContext` block; Phase 3b replaces it.
+
+**Calendar ingest.** `data/intervals/calendarIngest.ts` is pure (`planCalendarSync`): RACE_A/B/C, SICK, INJURED, HOLIDAY events become notebook items automatically (`autoItem`); NOTE events become proposals the athlete accepts (as event or constraint) or declines. `calendarSync.ts` is the glue and persists `calendar_event_links` (`provider_event_id`, state `ingested | proposed | declined`, fingerprint + meta) so a later edit updates the item, a deletion resolves it (the link is kept if resolving failed, so the next sync retries) and a declined note is not re-proposed. NOTE events whose name is in `athlete_settings.calendar_ignore_names` are skipped (the owner's v1 "Coach Notes"/"AI Coach Analysis" events). `syncCalendar` is called by `runFullDailyCycle` (best-effort) and by `POST /notebook/:athleteId/sync-calendar`.
+
+**Routes** (`api/routes/notebook.ts`, unauthenticated like the rest): `GET /notebook/:athleteId`, `POST /notebook/:athleteId` (ops, actor `athlete_ui`), `POST /notebook/:athleteId/sync-calendar`, `GET /notebook/:athleteId/proposals`, `POST .../proposals/:eventId/accept`, `POST .../proposals/:eventId/decline`. The frontend page `/[locale]/notebook` ("What your coach knows") lists items with edit, resolve, add and the calendar proposals.
+
+**Verification scripts.** `pnpm check:extraction-lease` (real DB; proves concurrent runs yield one set and a killed run is recovered). `pnpm eval:extractor` (real model; scores the 18 transcript fixtures in `agents/notebook/evalFixtures.ts`, costs tokens; target pass rate >= 85%).
+
 ## Known gaps / deliberately deferred (not fixed in this pass)
 
-- The notebook is not read by any agent until Phase 3b; no extractor/chat tool until Phase 2.
+- The notebook is not read by the daily planner until Phase 3b (chat reads it; the planner only has the interim `loadConversationContext`).
 - The daily Coach Agent now receives this cycle week's sessions (`agents/weekContext.ts`).
 - `daily.ts` still derives "today" from UTC (follow-up: use `todayFor(profile.timezone)`).
 - `activity_intervals` (pace/power/HR per rep) is synced for every run/ride but never compared against what was prescribed — `execution_tag` is derived from duration/TSS/RPE only (workoutCompliance.ts), not interval-level execution.
