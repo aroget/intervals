@@ -47,8 +47,16 @@ Still to check live:
 - Use these completion semantics: done_paired / done_unpaired (Intervals only pairs on-target runs) / inferred commit from a name match / not_done. Today: commit rate ~0.35, completion given commit 1.0 over 90 days.
 - GATE after 3c: use it for 2–3 weeks, then decide on Phases 4–6.
 
+## Phase 4 — weekly review (read-only)
+Plan: `plans/2026-12-02-phase-4-weekly-review.md`. Migration `phase4_week_reviews.sql` is applied; first live write done (4 rows). Nothing about workouts changes.
+- What it does: after the daily analysis (cron/CLI only, never the Vercel `POST /sync`), `runWeekBoundary` recomputes every finished, unfinalized cycle week in a 4-week lookback into `week_reviews` (flags, tier `ok|strained|debt|insufficient`, cause `external|training|unexplained|adherence|none`, funnel, metrics). A week is finalized once `today > week_end + 14` (the reason-tap window). Weeks with any failed data load are skipped, never stored half-computed. The dashboard "Last week" card reads `GET /review/:athleteId/latest`.
+- CLI (from `apps/backend`): `pnpm week-review --week <date>` (dry run), `--backtest [--weeks N]` (dry run, flags over history), `--write` (runs the boundary step). `pnpm daily-cycle --no-boundary` skips it.
+- Verify live: open the dashboard card; run `pnpm week-review --backtest` and read the flags against how those weeks felt (3 of 12 weeks had `hrv_suppressed`); after the next cron run check that `week_reviews` has the newest finished week.
+- Known limits: `subjective_strain` has no data (no RPE logged), `easier_than_prescribed` is mostly null (needs key sessions that were pushed, done and have interval data); review thresholds are defaults (`review.*` in `settings/thresholds.ts`) pending coach review; the review sentences are English-only; items with subtype `other` count as stressors (a long-running `other` constraint will make a strained week read as `external`); one prescription per (date, sport) (`rxByKey`); lookback weeks before `cycle_start_date` wrap modulo 4; a rare overlapping-run race can un-finalize a week and it heals on the next run; the coach does NOT see the review yet (deferred: it would change prescriptions before the review is verified); no `m` multiplier or counterfactual (Phase 5/6).
+- Relation to `block_summaries`: that table is one row per finished 4-week block (totals); `week_reviews` is a weekly diagnosis. Rolling weekly tiers up into the block summary is an idea, not built.
+
 ## Later
-- Phase 4 weekly review, 5a weekly plan (shadow), 5b daily ladder + dashboard week view, 6 close the loop, 7 docs.
+- Phase 5a weekly plan (shadow), 5b daily ladder + dashboard week view, 6 close the loop, 7 docs.
 - Completion polish: match moved workouts by `paired_event_id` across all activities; treat today's unpushed prescription as pending; excuse only items that actually restrict (not mild soreness).
 - Small: migration has no down-migration; `SPORTS` vs `SPORT_TYPES` can drift; `DEFAULT_SETTINGS` shared object.
 - Open verification items: clinician review of safety numbers before any second user; Gate P (multi-user) is documented but unscheduled.

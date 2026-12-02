@@ -28,12 +28,14 @@ import { reconcileCommitted } from "./prescriptions/reconcile.js";
 import { reconcileDeps } from "./prescriptions/prescriptionDeps.js";
 import { loadProfile } from "../db/loaders.js";
 import { todayFor } from "../utils/dates.js";
+import { runWeekBoundary } from "./review/weekBoundaryRunner.js";
+import { shouldRunBoundary } from "./review/weekBoundary.js";
 
 const ATHLETE_ID = process.env.INTERVALS_ATHLETE_ID!;
 
 export async function runFullDailyCycle(
   athleteId: string = ATHLETE_ID,
-  opts: { full?: boolean; force?: boolean } = {},
+  opts: { full?: boolean; force?: boolean; boundary?: boolean } = {},
 ): Promise<void> {
   console.log("[dailyCycle] Starting sync...");
   await runSync({ full: opts.full });
@@ -66,13 +68,25 @@ export async function runFullDailyCycle(
     // Best effort: must never block the daily analysis.
     console.warn("[dailyCycle] extraction catch-up skipped:", err instanceof Error ? err.message : err);
   }
-  await runDailyAnalysis(
-    athleteId,
-    undefined,
-    undefined,
-    undefined,
-    opts.force,
-  );
+  try {
+    await runDailyAnalysis(
+      athleteId,
+      undefined,
+      undefined,
+      undefined,
+      opts.force,
+    );
+  } finally {
+    // Weekly review runs even if analysis threw; a review failure must never mask the analysis error.
+    try {
+      if (shouldRunBoundary(opts)) {
+        const r = await runWeekBoundary(athleteId);
+        console.log(`[dailyCycle] Week boundary: computed=${r.computed} finalized=${r.finalized} superseded=${r.superseded} incomplete=${r.incomplete} skipped=${r.skipped ?? "no"}`);
+      }
+    } catch (err) {
+      console.warn("[dailyCycle] week boundary skipped:", err instanceof Error ? err.name : "error");
+    }
+  }
   console.log("[dailyCycle] Complete");
 }
 
@@ -80,7 +94,8 @@ export async function runFullDailyCycle(
 if (import.meta.url === `file://${process.argv[1]}`) {
   const full = process.argv.includes("--full");
   const force = process.argv.includes("--force");
-  runFullDailyCycle(undefined, { full, force }).catch((err) => {
+  const boundary = !process.argv.includes("--no-boundary");
+  runFullDailyCycle(undefined, { full, force, boundary }).catch((err) => {
     console.error(err);
     process.exit(1);
   });
