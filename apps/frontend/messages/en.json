@@ -30,6 +30,28 @@
       "saved": "Thanks, noted.",
       "error": "That didn't work. Please try again."
     },
+    "review": {
+      "title": "Last week",
+      "funnel": "{committed} sessions pushed, {done} done, {extra} more done without being pushed",
+      "tier": {
+        "ok": "On track",
+        "strained": "Strained",
+        "debt": "Recovery debt",
+        "insufficient": "Not enough data"
+      },
+      "flag": {
+        "hrv_suppressed": "HRV",
+        "sleep_debt": "Sleep",
+        "load_stress": "Load",
+        "subjective_strain": "Felt effort",
+        "easier_than_prescribed": "Key sessions"
+      },
+      "state": {
+        "flagged": "flagged",
+        "fine": "fine",
+        "unknown": "not enough data"
+      }
+    },
     "health": {
       "title": "HEALTH METRICS",
       "hrv": "HRV",

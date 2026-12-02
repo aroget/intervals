@@ -12,6 +12,7 @@ import testRoutes from "./routes/test.js";
 import goalsRoutes from "./routes/goals.js";
 import notebookRoutes from "./routes/notebook.js";
 import adherenceRoutes from "./routes/adherence.js";
+import reviewRoutes from "./routes/review.js";
 
 const app = new Hono();
 
@@ -35,6 +36,7 @@ app.route("/test", testRoutes);
 app.route("/goals", goalsRoutes);
 app.route("/notebook", notebookRoutes);
 app.route("/adherence", adherenceRoutes);
+app.route("/review", reviewRoutes);
 
 app.onError((err, c) => {
   console.error(err);

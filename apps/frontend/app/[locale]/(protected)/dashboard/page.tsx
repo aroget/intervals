@@ -379,6 +379,111 @@ function MissedSessions() {
 
 // ── CardSkeleton ──────────────────────────────────────────────────────────────
 
+// ── WeekReview ────────────────────────────────────────────────────────────────
+
+type ReviewTier = "ok" | "strained" | "debt" | "insufficient";
+const REVIEW_FLAGS = [
+  "hrv_suppressed",
+  "sleep_debt",
+  "load_stress",
+  "subjective_strain",
+  "easier_than_prescribed",
+] as const;
+
+interface WeekReviewData {
+  weekStart: string;
+  weekEnd: string;
+  weekNumber: number;
+  tier: ReviewTier;
+  flags: Record<(typeof REVIEW_FLAGS)[number], boolean | null>;
+  funnel: {
+    prescribed: number;
+    committed: number;
+    doneCommitted: number;
+    doneUncommitted: number;
+  };
+  sentences: string[];
+}
+
+const TIER_CHIP: Record<ReviewTier, string> = {
+  ok: "text-teal bg-teal/10",
+  strained: "text-orange bg-orange/10",
+  debt: "text-orange bg-orange/20",
+  insufficient: "text-muted bg-[var(--bg-assistant)]",
+};
+
+function WeekReview() {
+  const t = useTranslations("dashboard.review");
+  const { data } = useSWR<{ review: WeekReviewData | null }>(
+    `${API_URL}/review/${ATHLETE_ID}/latest`,
+    fetcher,
+    { revalidateOnFocus: false },
+  );
+  const r = data?.review;
+  if (!r || !r.funnel || !r.flags) return null;
+
+  const fmt = (d: string) =>
+    new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+  const sentences = Array.isArray(r.sentences) ? r.sentences : [];
+
+  return (
+    <div className="rounded-2xl border border-border bg-bg-card p-4 sm:p-6 space-y-3 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-xs font-semibold tracking-[0.15em] uppercase text-muted">
+            {t("title")}
+          </h2>
+          <p className="text-sm text-muted">
+            {fmt(r.weekStart)} – {fmt(r.weekEnd)}
+          </p>
+        </div>
+        <span
+          className={`shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full ${TIER_CHIP[r.tier] ?? TIER_CHIP.insufficient}`}
+        >
+          {t(`tier.${r.tier}`)}
+        </span>
+      </div>
+      <p className="text-sm font-medium text-text">
+        {t("funnel", {
+          committed: r.funnel.committed,
+          done: r.funnel.doneCommitted,
+          extra: r.funnel.doneUncommitted,
+        })}
+      </p>
+      {sentences.length > 0 && (
+        <div className="space-y-1">
+          {sentences.map((s, i) => (
+            <p key={i} className="text-sm text-muted leading-relaxed">
+              {s}
+            </p>
+          ))}
+        </div>
+      )}
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+        {REVIEW_FLAGS.map((k) => {
+          const v = r.flags[k];
+          return (
+            <li key={k}>
+              {t(`flag.${k}`)}:{" "}
+              <span className={v === true ? "text-orange font-semibold" : ""}>
+                {v === null || v === undefined
+                  ? t("state.unknown")
+                  : v
+                    ? t("state.flagged")
+                    : t("state.fine")}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function CardSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div className="rounded-2xl border border-border bg-bg-card p-6 shadow-sm animate-pulse space-y-4">
@@ -1023,6 +1128,9 @@ export default function DashboardPage() {
 
           {/* Missed sessions prompt */}
           <MissedSessions />
+
+          {/* Last week's review */}
+          <WeekReview />
 
           {/* Sport Progress Card */}
           {progressData?.sportProgress &&
