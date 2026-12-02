@@ -4,6 +4,7 @@
 import "dotenv/config";
 import { loadProfile } from "../db/loaders.js";
 import { cycleWeekBounds } from "../data/processors/cycleTracker.js";
+import { weekLine } from "../agents/review/reviewLogic.js";
 import { loadWeekInput } from "../agents/review/reviewDeps.js";
 import { buildWeekReview, explainReview, type FlagName, type WeekReview } from "../agents/review/weekReview.js";
 import { addDays, todayFor } from "../utils/dates.js";
@@ -27,7 +28,8 @@ async function review(date: string) {
   const w = cycleWeekBounds(cycleStart as string, date);
   const loaded = await loadWeekInput(athleteId as string, w, today);
   if (!loaded) return null;
-  return { w, loaded, review: buildWeekReview(loaded.input, loaded.thresholds) };
+  if ("incomplete" in loaded) return { w, incomplete: loaded.incomplete };
+  return { w, incomplete: null, loaded, review: buildWeekReview(loaded.input, loaded.thresholds) };
 }
 
 if (process.argv.includes("--backtest")) {
@@ -35,10 +37,16 @@ if (process.argv.includes("--backtest")) {
   if (!Number.isInteger(n) || n < 1) throw new Error("--weeks must be a positive integer");
   const lastEnd = addDays(cycleWeekBounds(cycleStart, today).weekStart, -1);
   const tally: Record<FlagName, { t: number; f: number; n: number }> = Object.fromEntries(FLAGS.map((k) => [k, { t: 0, f: 0, n: 0 }])) as never;
+  let incompleteWeeks = 0;
   console.log("weekStart  wk tier         cause       flags(hrv,sleep,load,rpe,easier)  commit  doneGivenCommit");
   for (let i = 0; i < n; i++) {
     const r = await review(addDays(lastEnd, -7 * i));
     if (!r) break;
+    if (r.incomplete) {
+      incompleteWeeks++;
+      console.log(weekLine(r.w.weekStart, r.w.weekNumber, { incomplete: r.incomplete }));
+      continue;
+    }
     const f = r.review.metrics.funnel;
     const flags: WeekReview["flags"] = r.review.flags;
     for (const k of FLAGS) {
@@ -46,15 +54,22 @@ if (process.argv.includes("--backtest")) {
       else if (flags[k] === false) tally[k].f++;
       else tally[k].n++;
     }
-    console.log(`${r.w.weekStart}  ${r.w.weekNumber}  ${r.review.tier.padEnd(12)} ${r.review.cause.padEnd(11)} ${FLAGS.map((k) => sym(flags[k])).join(" ")}  ${pct(f.commitRate)}  ${pct(f.doneGivenCommit)}`);
+    console.log(weekLine(r.w.weekStart, r.w.weekNumber, {
+      tier: r.review.tier, cause: r.review.cause, flags: FLAGS.map((k) => sym(flags[k])).join(" "), commit: pct(f.commitRate), doneGivenCommit: pct(f.doneGivenCommit),
+    }));
   }
   console.log("\nflag summary (weeks true / false / null):");
   for (const k of FLAGS) console.log(`  ${k.padEnd(24)} ${tally[k].t} / ${tally[k].f} / ${tally[k].n}`);
+  console.log(`weeks incomplete (not counted above): ${incompleteWeeks}`);
 } else {
   const date = arg("--week");
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("usage: --week <YYYY-MM-DD> | --backtest [--weeks N]");
   const r = await review(date);
   if (!r) throw new Error("could not load week input");
+  if (r.incomplete) {
+    console.log(weekLine(r.w.weekStart, r.w.weekNumber, { incomplete: r.incomplete }));
+    process.exit(0);
+  }
   console.log(`week ${r.w.weekStart}..${r.w.weekEnd} (week ${r.w.weekNumber})`);
   console.log(JSON.stringify({ flags: r.review.flags, tier: r.review.tier, cause: r.review.cause, usable: r.review.usable, metrics: r.review.metrics, stressors: r.review.stressors }, null, 2));
   console.log(explainReview(r.review).join("\n"));

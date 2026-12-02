@@ -121,13 +121,15 @@ export interface AdherenceBundle {
   rxByKey: Map<string, RxWithSystem>;
   profileLoaded: boolean;
   cycleStartDate: string | null;
+  /** Names of inputs that failed to load (e.g. "profile", "prescriptions"); non-empty means results must not be trusted as a finding. */
+  incomplete: string[];
 }
 
 async function computeAdherence(athleteId: string, opts: { asOf: string; from?: string }): Promise<AdherenceBundle> {
   const { asOf } = opts;
   const bundle: AdherenceBundle = {
     profileFtp: null, results: [], recentReasons: { ...EMPTY_REASONS }, items: [], actById: new Map(), efforts: new Map(), rxByKey: new Map(),
-    profileLoaded: false, cycleStartDate: null,
+    profileLoaded: false, cycleStartDate: null, incomplete: [],
   };
   const from = opts.from ?? addDays(asOf, -WINDOW_DAYS);
 
@@ -138,14 +140,17 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
     bundle.profileLoaded = true;
   } catch (e) {
     console.warn("[progress] profile unavailable:", errClass(e));
+    bundle.incomplete.push("profile");
     return bundle;
   }
 
   let acts: ActRow[] = [];
   let efforts = new Map<string, Effort[]>();
   let rxRows: Awaited<ReturnType<typeof loadPrescribedWorkouts>> = [];
+  let stage = "prescriptions";
   try {
     rxRows = (await loadPrescribedWorkouts(athleteId, { from, to: addDays(asOf, 7) })).filter((r) => r.intensity !== "rest");
+    stage = "activities";
     const { data, error } = await db
       .from("activities")
       .select("id, activity_date, sport, name, duration_secs, tss, intensity_factor, paired_event_id, rpe, session_rpe")
@@ -155,14 +160,18 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
     acts = (data ?? []) as ActRow[];
     efforts = await loadEfforts(acts.map((a) => a.id)).catch((e) => {
       console.warn("[progress] intervals unavailable:", errClass(e));
+      bundle.incomplete.push("intervals");
       return efforts;
     });
+    stage = "notebook";
     bundle.items = await loadNotebook(athleteId, { includeInactiveSince: from }).catch((e) => {
       console.warn("[progress] notebook unavailable:", errClass(e));
+      bundle.incomplete.push("notebook");
       return [] as NotebookItem[];
     });
   } catch (e) {
     console.warn("[progress] adherence inputs unavailable:", errClass(e));
+    bundle.incomplete.push(stage);
   }
   bundle.efforts = efforts;
 
@@ -207,6 +216,7 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
     }
   } catch (e) {
     console.warn("[progress] classification failed:", errClass(e));
+    bundle.incomplete.push("classification");
   }
   return bundle;
 }

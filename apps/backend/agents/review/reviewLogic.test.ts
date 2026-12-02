@@ -67,3 +67,35 @@ describe("countEasyRpe", () => {
     expect(countEasyRpe([], 7)).toEqual({ easyRatedSessions: 0, easyHighCount: 0 });
   });
 });
+
+import { mergeIncomplete, shortfallCandidates, weekLine } from "./reviewLogic.js";
+
+describe("mergeIncomplete", () => {
+  it("dedupes and sorts; empty stays empty", () => {
+    expect(mergeIncomplete(["notebook"], [], ["activities", "notebook"])).toEqual(["activities", "notebook"]);
+    expect(mergeIncomplete([], [])).toEqual([]);
+  });
+});
+
+describe("shortfallCandidates", () => {
+  const base = { date: "2026-01-05", state: "done_paired", sport: "Ride", activityId: "a1", committed: true, key: true };
+  const bike = (s: string) => /ride/i.test(s);
+  it("uses each record's own committed (an uncommitted run on the same day does not lend or steal it)", () => {
+    const run = { ...base, sport: "Run", committed: false, activityId: "a0" };
+    expect(shortfallCandidates([run, base], new Set(), bike)).toEqual([base]);
+    expect(shortfallCandidates([{ ...base, committed: false }, { ...run, committed: true, key: true }], new Set(), bike)).toEqual([]);
+  });
+  it("filters state, key, FTP-test day and missing activity", () => {
+    expect(shortfallCandidates([{ ...base, state: "missed" }, { ...base, key: false }, { ...base, activityId: null }], new Set(), bike)).toEqual([]);
+    expect(shortfallCandidates([base], new Set(["2026-01-05"]), bike)).toEqual([]);
+  });
+});
+
+describe("weekLine", () => {
+  it("prints incomplete weeks with their parts", () => {
+    expect(weekLine("2026-01-05", 2, { incomplete: ["notebook", "wellness"] })).toBe("2026-01-05  2  incomplete (notebook, wellness)");
+  });
+  it("prints a normal line", () => {
+    expect(weekLine("2026-01-05", 2, { tier: "ok", cause: "none", flags: "F F -", commit: " 80%", doneGivenCommit: " 90%" })).toContain("ok");
+  });
+});

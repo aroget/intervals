@@ -78,3 +78,22 @@ export function countEasyRpe(sessions: RpeSession[], high: number): { easyRatedS
   }
   return { easyRatedSessions: rated, easyHighCount: highCount };
 }
+
+/** Unique, sorted part names from several failure lists. Empty means everything loaded. */
+export function mergeIncomplete(...lists: string[][]): string[] {
+  return [...new Set(lists.flat())].sort();
+}
+
+export interface DayRecord { date: string; state: string; sport: string; activityId: string | null; committed: boolean; key: boolean }
+
+/** Done AND committed key bike sessions with an activity, not on an FTP-test day. Uses each record's own `committed`. */
+export function shortfallCandidates(rows: DayRecord[], ftpTestDays: Set<string>, isBike: (sport: string) => boolean): DayRecord[] {
+  return rows.filter((r) => r.state.startsWith("done_") && r.committed && r.key && isBike(r.sport) && !!r.activityId && !ftpTestDays.has(r.date));
+}
+
+/** One backtest line; incomplete weeks print `incomplete (<parts>)` instead of a tier. */
+export function weekLine(weekStart: string, weekNumber: number, body: { tier: string; cause: string; flags: string; commit: string; doneGivenCommit: string } | { incomplete: string[] }): string {
+  const head = `${weekStart}  ${weekNumber}  `;
+  if ("incomplete" in body) return `${head}incomplete (${body.incomplete.join(", ")})`;
+  return `${head}${body.tier.padEnd(12)} ${body.cause.padEnd(11)} ${body.flags}  ${body.commit}  ${body.doneGivenCommit}`;
+}

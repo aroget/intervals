@@ -16,7 +16,7 @@ import { loadNotebook } from "../notebook/store.js";
 import { INTERRUPTION_SUBTYPES, type NotebookItem } from "../notebook/types.js";
 import { loadAdherenceBundle } from "../progression/progressData.js";
 import { rxKey } from "../progression/progressLogic.js";
-import { countEasyRpe, priorWeekTss, prescribedWorkMin, shortfallEvaluable, shortfallVerdict, sumTss, type TssRow } from "./reviewLogic.js";
+import { countEasyRpe, mergeIncomplete, priorWeekTss, prescribedWorkMin, shortfallCandidates, shortfallEvaluable, shortfallVerdict, sumTss, type TssRow } from "./reviewLogic.js";
 import type { ReviewThresholds, Stressor, WeekReviewInput } from "./weekReview.js";
 
 const PAGE = 1000;
@@ -42,7 +42,10 @@ async function paged<T>(build: (from: number, to: number) => PromiseLike<{ data:
   return out;
 }
 
-export async function loadWeekInput(athleteId: string, week: WeekSpec, today: string): Promise<LoadedWeek | null> {
+/** `{ incomplete }` means some input failed to load: nothing is derived from partial data (UNKNOWN, not a finding). */
+export type WeekLoad = LoadedWeek | { incomplete: string[] };
+
+export async function loadWeekInput(athleteId: string, week: WeekSpec, today: string): Promise<WeekLoad | null> {
   let profile: Awaited<ReturnType<typeof loadProfile>>;
   try {
     profile = await loadProfile(athleteId);
@@ -82,11 +85,16 @@ export async function loadWeekInput(athleteId: string, week: WeekSpec, today: st
   };
 
   // Notebook: stressors for the week, illness weeks for the prior-load baseline.
+  const failed: string[] = [];
+  const fail = (part: string, e?: unknown) => {
+    failed.push(part);
+    console.warn("[review] load failed:", part, e === undefined ? "" : errClass(e));
+  };
   let items: NotebookItem[] = [];
   try {
     items = await loadNotebook(athleteId, { includeInactiveSince: addDays(weekStart, -TSS_LOOKBACK_DAYS) });
   } catch (e) {
-    console.warn("[review] notebook unavailable:", errClass(e));
+    fail("notebook", e);
   }
   const stressorItems = items.filter(
     (i) => (i.kind === "constraint" || i.kind === "health") && i.subtype !== null && INTERRUPTION_SUBTYPES.includes(i.subtype),
@@ -98,6 +106,7 @@ export async function loadWeekInput(athleteId: string, week: WeekSpec, today: st
 
   // Adherence and funnel.
   const bundle = await loadAdherenceBundle(athleteId, { asOf: min(today, addDays(weekEnd, 1)), from: weekStart });
+  const bundleFailed = mergeIncomplete(bundle.incomplete, bundle.profileLoaded ? [] : ["profile"]);
   const results = bundle.results.filter((r) => r.date >= weekStart && r.date <= weekEnd);
   const days: FunnelDay[] = [];
   const weekRx: NonNullable<ReturnType<typeof bundle.rxByKey.get>>[] = [];
@@ -113,10 +122,15 @@ export async function loadWeekInput(athleteId: string, week: WeekSpec, today: st
 
   // Wellness.
   const wFrom = addDays(weekStart, -WELLNESS_LOOKBACK_DAYS);
-  const wRows = await paged<{ log_date: string; hrv: number | null; sleep_hours: number | null }>(
-    (a, b) => db.from("wellness_logs").select("log_date, hrv, sleep_hours").eq("athlete_id", athleteId).gte("log_date", wFrom).lte("log_date", weekEnd).order("log_date").range(a, b),
-    "wellness_logs",
-  );
+  let wRows: { log_date: string; hrv: number | null; sleep_hours: number | null }[] = [];
+  try {
+    wRows = await paged<{ log_date: string; hrv: number | null; sleep_hours: number | null }>(
+      (a, b) => db.from("wellness_logs").select("log_date, hrv, sleep_hours").eq("athlete_id", athleteId).gte("log_date", wFrom).lte("log_date", weekEnd).order("log_date").range(a, b),
+      "wellness_logs",
+    );
+  } catch (e) {
+    fail("wellness", e);
+  }
   const hrvPts: DayValue[] = wRows.map((r) => ({ date: r.log_date, value: r.hrv }));
   const sleepPts: DayValue[] = wRows.map((r) => ({ date: r.log_date, value: r.sleep_hours }));
   const hrv = hrvStatus(hrvPts, weekStart, weekEnd, { baselineDays, minBaseline, minWeekDays: minWeekDaysHrv, swcSd, daysBelow });
@@ -124,10 +138,15 @@ export async function loadWeekInput(athleteId: string, week: WeekSpec, today: st
 
   // Load.
   const tssFrom = addDays(weekStart, -TSS_LOOKBACK_DAYS);
-  const tssRows: TssRow[] = (await paged<{ activity_date: string; tss: number | null }>(
-    (a, b) => db.from("activities").select("activity_date, tss").eq("athlete_id", athleteId).gte("activity_date", tssFrom).lte("activity_date", weekEnd).order("activity_date").range(a, b),
-    "activities",
-  )).map((r) => ({ date: r.activity_date, tss: r.tss }));
+  let tssRows: TssRow[] = [];
+  try {
+    tssRows = (await paged<{ activity_date: string; tss: number | null }>(
+      (a, b) => db.from("activities").select("activity_date, tss").eq("athlete_id", athleteId).gte("activity_date", tssFrom).lte("activity_date", weekEnd).order("activity_date").range(a, b),
+      "activities",
+    )).map((r) => ({ date: r.activity_date, tss: r.tss }));
+  } catch (e) {
+    fail("load", e);
+  }
   const weekTss = sumTss(tssRows, weekStart, weekEnd);
   const priorTss = priorWeekTss(weekStart, tssRows, (ws) => cycleWeekBounds(cycleStart, ws).weekNumber, hadIllness);
   const suggestedTss = weekRx.length ? weekRx.reduce((a, r) => a + estimateTss(r.sport, r.intensity, r.durationMin), 0) : null;
@@ -141,19 +160,27 @@ export async function loadWeekInput(athleteId: string, week: WeekSpec, today: st
   });
   const rpe = countEasyRpe(rpeSessions, thresholds.rpeHigh);
 
-  const candidates = results.filter((r) => {
-    const f = days.find((d) => d.date === r.date && bundle.rxByKey.get(rxKey(r.date, r.sport))?.sessionType === "key");
-    return isDone(r.state) && f?.committed && isBike(r.sport) && r.activityId && !ftpTestDays.has(r.date);
-  });
+  const candidates = shortfallCandidates(
+    results.map((r, i) => ({ date: r.date, state: r.state, sport: r.sport, activityId: r.activityId, committed: days[i].committed, key: days[i].key })),
+    ftpTestDays, isBike,
+  );
   const actFtp = new Map<string, number | null>();
   const ids = candidates.map((r) => r.activityId as string);
   if (ids.length) {
     const { data, error } = await db.from("activities").select("id, ftp:raw_data->icu_ftp").in("id", ids);
-    if (error) console.warn("[review] activity ftp unavailable");
+    if (error) {
+      console.warn("[review] activity ftp unavailable:", (error as { code?: string }).code ?? "error");
+      failed.push("shortfall");
+    }
     for (const a of (data ?? []) as { id: string; ftp: unknown }[]) {
       const v = Number(a.ftp);
       actFtp.set(a.id, Number.isFinite(v) && v > 0 ? v : null);
     }
+  }
+  const incomplete = mergeIncomplete(bundleFailed, failed);
+  if (incomplete.length) {
+    console.warn("[review] week incomplete, not reviewed:", incomplete.join(","));
+    return { incomplete };
   }
   let evaluated = 0;
   let count = 0;
