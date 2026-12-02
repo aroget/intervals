@@ -15,6 +15,7 @@ const vals = (pts: DayValue[], from: string, to: string, f: (x: number) => numbe
     .filter((x): x is number => x !== null && Number.isFinite(x));
 const lnOk = (x: number) => (x > 0 ? Math.log(x) : null);
 const id = (x: number) => x;
+const EPS = 1e-9; // float tolerance so a week exactly at a flat baseline never flags
 
 export function hrvStatus(
   points: DayValue[],
@@ -26,7 +27,7 @@ export function hrvStatus(
   const week = vals(points, weekStart, weekEnd, lnOk);
   if (base.length < th.minBaseline || week.length < th.minWeekDays) return { flag: null, weekN: week.length, baselineN: base.length };
   const lower = mean(base) - th.swcSd * sd(base);
-  return { flag: week.filter((x) => x < lower).length >= th.daysBelow, weekN: week.length, baselineN: base.length };
+  return { flag: week.filter((x) => x < lower - EPS).length >= th.daysBelow, weekN: week.length, baselineN: base.length };
 }
 
 export function sleepStatus(
@@ -38,5 +39,5 @@ export function sleepStatus(
   const base = vals(points, addDays(weekStart, -th.baselineDays), addDays(weekStart, -1), id);
   const week = vals(points, weekStart, weekEnd, id);
   if (base.length < th.minBaseline || week.length < th.minWeekDays) return { flag: null, weekN: week.length, baselineN: base.length };
-  return { flag: mean(week) < mean(base) - th.sd * sd(base), weekN: week.length, baselineN: base.length };
+  return { flag: mean(week) < mean(base) - th.sd * sd(base) - EPS, weekN: week.length, baselineN: base.length };
 }

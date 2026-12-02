@@ -37,6 +37,30 @@ describe("hrvStatus", () => {
     expect(r.baselineN).toBe(14);
     expect(r.flag).toBe(true);
   });
+  it.each([55, 47, 60])("does not flag a week exactly at a flat %i ms baseline", (v) => {
+    expect(hrvStatus([...base(60, () => v), ...week(() => v)], WS, WE, hth).flag).toBe(false);
+  });
+  const noisy = () => base(60, (i) => (i % 2 ? 70 : 50));
+  it("daysBelow boundary: 2 low days is false, 3 is true", () => {
+    const wk = (n: number) => week((i) => (i < n ? 30 : 60));
+    expect(hrvStatus([...noisy(), ...wk(2)], WS, WE, hth).flag).toBe(false);
+    expect(hrvStatus([...noisy(), ...wk(3)], WS, WE, hth).flag).toBe(true);
+  });
+  it("baseline lower edge is inclusive, one day earlier is excluded", () => {
+    const edge = addDays(WS, -60);
+    const inc = hrvStatus([{ date: edge, value: 60 }, ...week(() => 60)], WS, WE, hth);
+    const exc = hrvStatus([{ date: addDays(edge, -1), value: 60 }, ...week(() => 60)], WS, WE, hth);
+    expect(inc.baselineN).toBe(1);
+    expect(exc.baselineN).toBe(0);
+  });
+  it("ignores points after weekEnd", () => {
+    const r = hrvStatus([...base(60, () => 60), ...week(() => 60), { date: addDays(WE, 1), value: 10 }], WS, WE, hth);
+    expect(r.weekN).toBe(7);
+  });
+  it("ignores null and 0 values inside the baseline", () => {
+    const pts = [...base(60, (i) => (i % 3 === 0 ? null : i % 3 === 1 ? 0 : 60)), ...week(() => 60)];
+    expect(hrvStatus(pts, WS, WE, hth).baselineN).toBe(20);
+  });
 });
 
 describe("sleepStatus", () => {
@@ -51,5 +75,16 @@ describe("sleepStatus", () => {
     const r = sleepStatus([...base(14, () => 7.5), ...week(() => 4)], WS, WE, sth);
     expect(r.baselineN).toBe(14);
     expect(r.flag).toBe(true);
+  });
+  it("does not flag a week exactly at a flat 7.5 h baseline", () => {
+    expect(sleepStatus([...base(60, () => 7.5), ...week(() => 7.5)], WS, WE, sth).flag).toBe(false);
+  });
+  it("baseline edge inclusive/exclusive, ignores post-week and null/0", () => {
+    const edge = addDays(WS, -60);
+    expect(sleepStatus([{ date: edge, value: 7 }, ...week(() => 7)], WS, WE, sth).baselineN).toBe(1);
+    expect(sleepStatus([{ date: addDays(edge, -1), value: 7 }, ...week(() => 7)], WS, WE, sth).baselineN).toBe(0);
+    expect(sleepStatus([...week(() => 7), { date: addDays(WE, 1), value: 1 }], WS, WE, sth).weekN).toBe(7);
+    const pts = [...base(30, (i) => (i % 3 === 0 ? null : 7)), ...week(() => 7)];
+    expect(sleepStatus(pts, WS, WE, sth).baselineN).toBe(20); // null ignored; sleep does not filter 0 (unlike HRV)
   });
 });
