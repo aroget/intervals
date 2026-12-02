@@ -22,7 +22,7 @@ import { searchMemory } from "../tools/searchMemory.js";
 import { makeRecordAthleteFact } from "../tools/recordAthleteFact.js";
 import { loadNotebook } from "../notebook/store.js";
 import { buildProgressContext } from "../progression/progressData.js";
-import { todayFor } from "../../utils/dates.js";
+import { addDays, todayFor } from "../../utils/dates.js";
 import { renderNotebookBlock } from "./notebookContext.js";
 import { getCyclePosition_tool } from "../tools/getCyclePosition.js";
 import { getDailyAnalyses } from "../tools/getDailyAnalyses.js";
@@ -165,13 +165,8 @@ async function buildCrossSessionContext(
  */
 async function buildScheduleContext(athleteId: string): Promise<string> {
   const today = await loadAthleteToday(athleteId);
-  const in7 = new Date();
-  in7.setDate(in7.getDate() + 7);
-  const in7Str = in7.toISOString().slice(0, 10);
-
-  const since14 = new Date();
-  since14.setDate(since14.getDate() - 14);
-  const since14Str = since14.toISOString().slice(0, 10);
+  const in7Str = addDays(today, 7);
+  const since14Str = addDays(today, -14);
 
   const [prescribedRes, activitiesRes] = await Promise.allSettled([
     loadPrescribedWorkouts(athleteId, { from: today, to: in7Str }),
@@ -243,7 +238,7 @@ async function buildGoalContext(athleteId: string): Promise<string> {
 
     // Advisory: only the FTP check and goal realism are useful in chat (the ladder is for the planner).
     const progressSections = (
-      await buildProgressContext(athleteId, todayFor(profile.timezone ?? "UTC", new Date())).catch(() => ({ sections: [] as string[] }))
+      await buildProgressContext(athleteId, todayFor(profile.timezone ?? "UTC", new Date()), { only: ["ftp", "gap"] }).catch(() => ({ sections: [] as string[] }))
     ).sections.filter((s) => s.startsWith("FTP CHECK") || s.startsWith("GOAL REALISM"));
 
     if (!milestones.length) return progressSections.join("\n\n");

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "../../db/client.js";
 import { loadPrescribedWorkouts, loadProfile } from "../../db/loaders.js";
 import { applyNotebookOps } from "../../agents/notebook/store.js";
-import { loadProgressInputs } from "../../agents/progression/progressData.js";
+import { loadAdherenceResults } from "../../agents/progression/progressData.js";
 import { unresolvedDays } from "../../data/processors/adherence.js";
 import { isIsoDate, todayFor } from "../../utils/dates.js";
 
@@ -43,7 +43,7 @@ adherence.get("/:athleteId/unresolved", async (c) => {
   try {
     const profile = await loadProfile(athleteId);
     const today = todayFor(profile.timezone ?? "UTC", new Date());
-    const { results } = await loadProgressInputs(athleteId, today);
+    const results = await loadAdherenceResults(athleteId, today);
     const missed = unresolvedDays(results, today, window).slice(0, MAX_DAYS);
     if (!missed.length) return c.json({ days: [] });
 
@@ -121,8 +121,17 @@ adherence.post("/:athleteId/reason", async (c) => {
         athleteId,
         [{ op: "add", item: { kind: "health", subtype: "illness", tags: ["illness"], startsOn: date, endsOn: date, source: "ui", summary: "Sick (reported on the dashboard)" } }],
         { actor: "athlete_ui" },
-      );
-      if (result.rejected.length || result.failed.length) throw new Error("illness note not saved");
+      ).catch((e) => {
+        console.warn("[adherence] illness note failed:", e instanceof Error ? e.name : "error");
+        return { applied: [], rejected: [], failed: [{ index: 0, error: "threw" }] };
+      });
+      // A duplicate means the note already exists: success. Anything else leaves the day excused by day_reasons
+      // and a retry is idempotent, so report a warning instead of a 500.
+      const real = result.rejected.filter((r) => r.reason !== "duplicate");
+      if (real.length || result.failed.length) {
+        console.warn("[adherence] illness note not saved:", { rejected: real.map((r) => r.reason), failed: result.failed.length });
+        return c.json({ ok: true, warning: "Your reason was saved, but the illness note could not be added." });
+      }
     }
     return c.json({ ok: true });
   } catch (e) {

@@ -4,13 +4,6 @@
  */
 
 /**
- * Get today's date in YYYY-MM-DD format
- */
-export function getTodayDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-/**
  * Format a Date object to YYYY-MM-DD
  */
 export function formatDate(date: Date): string {
