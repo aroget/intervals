@@ -1,12 +1,14 @@
 // apps/backend/scripts/weekReview.ts
-// READ-ONLY dry run of the weekly review. No write path: nothing is stored.
+// Dry run of the weekly review (default, read-only: nothing is stored).
 // Usage: pnpm week-review --week <YYYY-MM-DD>   |   pnpm week-review --backtest [--weeks N]
+//        pnpm week-review --write   (runs the real boundary step: upserts week_reviews; the cron does this daily unless --no-boundary)
 import "dotenv/config";
 import { loadProfile } from "../db/loaders.js";
 import { cycleWeekBounds } from "../data/processors/cycleTracker.js";
 import { weekLine } from "../agents/review/reviewLogic.js";
 import { loadWeekInput } from "../agents/review/reviewDeps.js";
 import { buildWeekReview, explainReview, type FlagName, type WeekReview } from "../agents/review/weekReview.js";
+import { runWeekBoundary } from "../agents/review/weekBoundaryRunner.js";
 import { addDays, todayFor } from "../utils/dates.js";
 
 const athleteId = process.env.INTERVALS_ATHLETE_ID;
@@ -18,6 +20,11 @@ const arg = (name: string) => {
 const FLAGS: FlagName[] = ["hrv_suppressed", "sleep_debt", "load_stress", "subjective_strain", "easier_than_prescribed"];
 const sym = (v: boolean | null) => (v === null ? "-" : v ? "T" : "F");
 const pct = (v: number | null) => (v === null ? "  - " : `${Math.round(v * 100)}%`.padStart(4));
+
+if (process.argv.includes("--write")) {
+  console.log("week boundary:", JSON.stringify(await runWeekBoundary(athleteId)));
+  process.exit(0);
+}
 
 const profile = await loadProfile(athleteId);
 const today = todayFor(profile.timezone ?? "UTC", new Date());
