@@ -15,6 +15,24 @@ import {
   fromDailyAnalysisRow,
 } from "../data/intervals/mapper.js";
 import type { MilestoneRow } from "../data/processors/goalHealth.js";
+import { todayFor } from "../utils/dates.js";
+
+/**
+ * The athlete's "today" (YYYY-MM-DD) in the profile timezone. Falls back to the UTC date
+ * when the profile cannot be loaded, so a read-only route never fails just for the date.
+ */
+export async function loadAthleteToday(athleteId: string): Promise<string> {
+  try {
+    const { data } = await db
+      .from("athlete_profiles")
+      .select("timezone")
+      .eq("athlete_id", athleteId)
+      .single();
+    return todayFor((data?.timezone as string | undefined) ?? "UTC", new Date());
+  } catch {
+    return todayFor("UTC", new Date());
+  }
+}
 
 const GOAL_MILESTONE_COLUMNS =
   "id, athlete_id, metric_key, description, source_goal_text, baseline_value, baseline_date, target_value, target_date, status, checkpoints";

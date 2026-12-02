@@ -15,6 +15,7 @@ import {
 import { enumerateBlocksBetween } from "../../data/processors/cycleTracker.js";
 import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 import { createPendingAction } from "./pendingActions.js";
+import { todayFor } from "../../utils/dates.js";
 import type { AgentTool } from "../llm/types.js";
 
 const METRIC_UNIT_HINTS: Record<MetricKey, string> = {
@@ -152,7 +153,7 @@ export const proposeMilestones: AgentTool<
       loadActivities(athleteId, 90),
     ]);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayFor(profile.timezone ?? "UTC", new Date());
     const baselineValue = def.resolveCurrentValue(profile, activities, today);
 
     if (baselineValue == null) {

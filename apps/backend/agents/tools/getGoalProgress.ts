@@ -4,6 +4,7 @@ import {
   type MilestoneProgress,
   type GoalIssue,
 } from "../../data/processors/goalHealth.js";
+import { todayFor } from "../../utils/dates.js";
 import type { AgentTool } from "../llm/types.js";
 
 export const getGoalProgress: AgentTool<
@@ -27,7 +28,7 @@ export const getGoalProgress: AgentTool<
       loadGoalMilestones(athleteId, { excludeStatus: "superseded" }),
     ]);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayFor(profile.timezone ?? "UTC", new Date());
     return evaluateGoalHealth(profile, milestones, activities, today);
   },
 };

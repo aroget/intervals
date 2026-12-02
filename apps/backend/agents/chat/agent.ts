@@ -41,6 +41,7 @@ import {
   loadPrescribedWorkouts,
   loadDailyAnalyses,
   loadGoalMilestones,
+  loadAthleteToday,
 } from "../../db/loaders.js";
 import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 import type { AgentTool, Message, UserContent } from "../llm/types.js";
@@ -163,7 +164,7 @@ async function buildCrossSessionContext(
  * message.
  */
 async function buildScheduleContext(athleteId: string): Promise<string> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
   const in7 = new Date();
   in7.setDate(in7.getDate() + 7);
   const in7Str = in7.toISOString().slice(0, 10);
@@ -247,7 +248,7 @@ async function buildGoalContext(athleteId: string): Promise<string> {
 
     if (!milestones.length) return progressSections.join("\n\n");
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayFor(profile.timezone ?? "UTC", new Date());
     const { progress, issues } = evaluateGoalHealth(
       profile,
       milestones,

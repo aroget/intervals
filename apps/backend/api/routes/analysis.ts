@@ -20,6 +20,7 @@ import {
   loadActivityIntervals,
   loadPrescribedWorkouts,
   loadProfile,
+  loadAthleteToday,
 } from "../../db/loaders.js";
 import { todayFor } from "../../utils/dates.js";
 import { analyzeAllRecoveryPatterns } from "../../data/processors/recoveryPatterns.js";
@@ -49,7 +50,7 @@ const analysis = new Hono();
 /** GET /analysis/:athleteId/today — get today's analysis and workout */
 analysis.get("/:athleteId/today", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
 
   const [{ data: dailyAnalysis }, { data: workout }] = await Promise.all([
     db
@@ -137,7 +138,7 @@ analysis.get("/:athleteId/wellness", async (c) => {
 analysis.get("/:athleteId/upcoming", async (c) => {
   const athleteId = c.req.param("athleteId");
   const days = parseInt(c.req.query("days") ?? "7", 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
   const until = new Date(Date.now() + days * 86_400_000)
     .toISOString()
     .slice(0, 10);
@@ -167,7 +168,7 @@ analysis.post("/:athleteId/replan-week", async (c) => {
   >;
   const fromDate =
     (body.fromDate as string | undefined) ??
-    new Date().toISOString().slice(0, 10);
+    (await loadAthleteToday(athleteId));
   const notes = body.notes as string | undefined;
 
   try {
@@ -210,7 +211,7 @@ analysis.post("/:athleteId/generate-week", async (c) => {
  */
 analysis.get("/:athleteId/block", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const refDate = c.req.query("date") ?? new Date().toISOString().slice(0, 10);
+  const refDate = c.req.query("date") ?? (await loadAthleteToday(athleteId));
   const includeStr = c.req.query("include") ?? "";
   const include = includeStr.split(",").filter(Boolean);
 
@@ -235,7 +236,7 @@ analysis.get("/:athleteId/block", async (c) => {
 /** GET /analysis/:athleteId/block-overview — DEPRECATED: use /block?include=workouts */
 analysis.get("/:athleteId/block-overview", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const refDate = c.req.query("date") ?? new Date().toISOString().slice(0, 10);
+  const refDate = c.req.query("date") ?? (await loadAthleteToday(athleteId));
 
   const result = await getBlockAnalysis(athleteId, refDate, {
     includeWorkouts: true,
@@ -255,7 +256,7 @@ analysis.get("/:athleteId/block-overview", async (c) => {
 /** GET /analysis/:athleteId/compliance — DEPRECATED: use /block?include=compliance */
 analysis.get("/:athleteId/compliance", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const refDate = c.req.query("date") ?? new Date().toISOString().slice(0, 10);
+  const refDate = c.req.query("date") ?? (await loadAthleteToday(athleteId));
 
   const result = await getBlockAnalysis(athleteId, refDate, {
     includeCompliance: true,
@@ -272,7 +273,7 @@ analysis.get("/:athleteId/compliance", async (c) => {
 /** GET /analysis/:athleteId/fitness-trajectory — DEPRECATED: use /block?include=fitness */
 analysis.get("/:athleteId/fitness-trajectory", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const refDate = c.req.query("date") ?? new Date().toISOString().slice(0, 10);
+  const refDate = c.req.query("date") ?? (await loadAthleteToday(athleteId));
 
   const result = await getBlockAnalysis(athleteId, refDate, {
     includeFitness: true,
@@ -319,7 +320,7 @@ analysis.get("/:athleteId/training-load-history", async (c) => {
 /** GET /analysis/:athleteId/training-quality — today's Training Quality Score (computes on-the-fly if not stored) */
 analysis.get("/:athleteId/training-quality", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const date = c.req.query("date") ?? new Date().toISOString().slice(0, 10);
+  const date = c.req.query("date") ?? (await loadAthleteToday(athleteId));
 
   const { data } = await db
     .from("daily_analyses")
@@ -368,7 +369,7 @@ analysis.post("/:athleteId/training-quality/backfill", async (c) => {
   const since = new Date(Date.now() - days * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
 
   // Load existing analysis rows that are missing training_quality
   const { data: rows, error } = await db
@@ -440,7 +441,7 @@ analysis.get("/:athleteId/training-quality/history", async (c) => {
   const since = new Date(Date.now() - days * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
 
   // Load bulk data once — activities need extra history for the sliding window
   // (fitness base uses 56-day window, so we need days + 84 days of activities)
@@ -525,7 +526,7 @@ analysis.get("/:athleteId/training-quality/history", async (c) => {
 analysis.get("/:athleteId/summary-metrics", async (c) => {
   const athleteId = c.req.param("athleteId");
   const days = parseInt(c.req.query("days") ?? "30", 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
 
   const [{ data: todayAnalysis }, { data: recentAnalyses }, activities] =
     await Promise.all([
@@ -627,7 +628,7 @@ analysis.get("/:athleteId/readiness-prediction", async (c) => {
     loadActivities(athleteId, 30),
   ]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
   const metrics = buildComputedMetrics({
     logs: wellness,
     activities,
@@ -766,7 +767,7 @@ Write 2-3 sentences analyzing: 1) alignment with plan/phase, 2) effort quality, 
 /** GET /analysis/:athleteId/sport-progress — per-sport progress summary */
 analysis.get("/:athleteId/sport-progress", async (c) => {
   const athleteId = c.req.param("athleteId");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
 
   // Check cache
   const { data: todayAnalysis } = await db
