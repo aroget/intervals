@@ -12,6 +12,7 @@
     "check:extraction-lease": "tsx scripts/checkExtractionLease.ts",
     "test:tz": "TZ=America/Los_Angeles vitest run data/processors/cycleTracker.test.ts agents/review/weeksToReview.test.ts",
     "morningsync": "pnpm daily-cycle",
+    "week-review": "tsx scripts/weekReview.ts",
     "daily-cycle": "tsx agents/dailyCycle.ts",
     "daily-cycle:full": "tsx agents/dailyCycle.ts --full",
     "sync": "tsx data/sync/pipeline.ts",
