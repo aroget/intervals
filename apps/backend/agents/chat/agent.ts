@@ -21,6 +21,8 @@ import { getAthleteProfile } from "../tools/getAthleteProfile.js";
 import { searchMemory } from "../tools/searchMemory.js";
 import { makeRecordAthleteFact } from "../tools/recordAthleteFact.js";
 import { loadNotebook } from "../notebook/store.js";
+import { buildProgressContext } from "../progression/progressData.js";
+import { todayFor } from "../../utils/dates.js";
 import { renderNotebookBlock } from "./notebookContext.js";
 import { getCyclePosition_tool } from "../tools/getCyclePosition.js";
 import { getDailyAnalyses } from "../tools/getDailyAnalyses.js";
@@ -238,7 +240,12 @@ async function buildGoalContext(athleteId: string): Promise<string> {
       loadGoalMilestones(athleteId, { excludeStatus: "superseded" }),
     ]);
 
-    if (!milestones.length) return "";
+    // Advisory: only the FTP check and goal realism are useful in chat (the ladder is for the planner).
+    const progressSections = (
+      await buildProgressContext(athleteId, todayFor(profile.timezone ?? "UTC", new Date())).catch(() => ({ sections: [] as string[] }))
+    ).sections.filter((s) => s.startsWith("FTP CHECK") || s.startsWith("GOAL REALISM"));
+
+    if (!milestones.length) return progressSections.join("\n\n");
 
     const today = new Date().toISOString().slice(0, 10);
     const { progress, issues } = evaluateGoalHealth(
@@ -258,7 +265,7 @@ async function buildGoalContext(athleteId: string): Promise<string> {
     if (issues.length) {
       lines.push("  Issues: " + issues.map((i) => `[${i.type}] ${i.description}`).join(" "));
     }
-    return lines.join("\n");
+    return [lines.join("\n"), ...progressSections].join("\n\n");
   } catch (err) {
     console.warn("[chat] buildGoalContext failed (non-fatal):", err);
     return "";

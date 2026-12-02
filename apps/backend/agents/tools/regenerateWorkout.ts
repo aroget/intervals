@@ -137,7 +137,7 @@ export async function applyRegenerateWorkout({
           at: new Date().toISOString(), source: "regenerate", intent: "athlete", outcome: "updated",
           committed: false, confirmed: true, readiness: recovery.readiness,
           limits: ctx.limits, applied: ctx.applied, plannedSession: !notes && !!ctx.plannedRequest, fallbackUsed,
-          adaptedReason: null, redFlag: ctx.redFlag, model: null,
+          adaptedReason: null, redFlag: ctx.redFlag, model: null, progress: ctx.progressTrace,
         }),
       },
       { intent: "athlete", source: "regenerate", confirmed: true },
