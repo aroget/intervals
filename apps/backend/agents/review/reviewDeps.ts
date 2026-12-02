@@ -21,7 +21,6 @@ import type { ReviewThresholds, Stressor, WeekReviewInput } from "./weekReview.j
 
 const PAGE = 1000;
 const TSS_LOOKBACK_DAYS = 42;
-const WELLNESS_LOOKBACK_DAYS = 60;
 const errClass = (e: unknown) => (e instanceof Error ? e.name : "error");
 const isBike = (sport: string | null | undefined) => /ride|bike|cycl/i.test(sport ?? "");
 const isDone = (s: string) => s.startsWith("done_");
@@ -121,7 +120,7 @@ export async function loadWeekInput(athleteId: string, week: WeekSpec, today: st
   const funnel = weekFunnel(days);
 
   // Wellness.
-  const wFrom = addDays(weekStart, -WELLNESS_LOOKBACK_DAYS);
+  const wFrom = addDays(weekStart, -baselineDays);
   let wRows: { log_date: string; hrv: number | null; sleep_hours: number | null }[] = [];
   try {
     wRows = await paged<{ log_date: string; hrv: number | null; sleep_hours: number | null }>(

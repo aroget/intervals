@@ -447,13 +447,6 @@ function WeekReview() {
           {t(`tier.${r.tier}`)}
         </span>
       </div>
-      <p className="text-sm font-medium text-text">
-        {t("funnel", {
-          committed: r.funnel.committed,
-          done: r.funnel.doneCommitted,
-          extra: r.funnel.doneUncommitted,
-        })}
-      </p>
       {sentences.length > 0 && (
         <div className="space-y-1">
           {sentences.map((s, i) => (

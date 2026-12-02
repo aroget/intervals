@@ -47,7 +47,7 @@ Still to check live:
 - Use these completion semantics: done_paired / done_unpaired (Intervals only pairs on-target runs) / inferred commit from a name match / not_done. Today: commit rate ~0.35, completion given commit 1.0 over 90 days.
 - GATE after 3c: use it for 2–3 weeks, then decide on Phases 4–6.
 
-## Phase 4 — weekly review (read-only), built on branch `feat/phase-4-weekly-review`
+## Phase 4 — weekly review (read-only)
 Plan: `plans/2026-12-02-phase-4-weekly-review.md`. Migration `phase4_week_reviews.sql` is applied; first live write done (4 rows). Nothing about workouts changes.
 - What it does: after the daily analysis (cron/CLI only, never the Vercel `POST /sync`), `runWeekBoundary` recomputes every finished, unfinalized cycle week in a 4-week lookback into `week_reviews` (flags, tier `ok|strained|debt|insufficient`, cause `external|training|unexplained|adherence|none`, funnel, metrics). A week is finalized once `today > week_end + 14` (the reason-tap window). Weeks with any failed data load are skipped, never stored half-computed. The dashboard "Last week" card reads `GET /review/:athleteId/latest`.
 - CLI (from `apps/backend`): `pnpm week-review --week <date>` (dry run), `--backtest [--weeks N]` (dry run, flags over history), `--write` (runs the boundary step). `pnpm daily-cycle --no-boundary` skips it.

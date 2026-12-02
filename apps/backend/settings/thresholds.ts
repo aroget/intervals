@@ -65,8 +65,8 @@ export const THRESHOLDS = {
   "review.shortfall_count": { default: 2 },
   "review.shortfall_min_rep_sec": { default: 120 },
   "review.min_usable_flags": { default: 3 },
-  "review.lookback_weeks": { default: 4 },
-  "review.finalize_after_days": { default: 14 },
+  "review.lookback_weeks": { default: 4, bounds: [3, 12] },
+  "review.finalize_after_days": { default: 14, bounds: [7, 60] },
 } as const satisfies Record<string, ThresholdDef>;
 
 export type ThresholdKey = keyof typeof THRESHOLDS;
