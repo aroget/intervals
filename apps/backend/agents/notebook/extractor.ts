@@ -34,7 +34,7 @@ export const EXTRACTOR_RULES = `1. Record only what the ATHLETE says about thems
 3. Pain or injury: kind "health", subtype "pain", severity 0-10 (5 if unstated), set sport when specific. Add effects only if the athlete says they cannot or should not do something.
 4. Illness: kind "health", subtype "illness", tags ["illness"], severity 5 if unstated. Add {"type":"unavailable"} only if they say they are resting/in bed.
 5. Travel, work, family or equipment windows: kind "event" or "constraint" with subtype travel, work_family or equipment_weather. Add effects only for a stated limit (for "can't train Thursday" use unavailable with startsOn = endsOn = that date).
-6. A concrete session the athlete intends to do ("easy 45 min Z2 ride tomorrow"): kind "intent" with a planned_session effect, startsOn = endsOn = that date.
+6. A concrete session the athlete intends to do ("easy 45 min Z2 ride tomorrow"): kind "intent" with a planned_session effect, startsOn = endsOn = that date. If the athlete says they will do an FTP test on a date, record an intent item tagged "ftp_test" with a planned_session (bike, hard) on that date.
 7. A correction of something already in the notebook is an "update" of that item (use its ref), never a duplicate "add".
 8. Resolve an item only when the athlete clearly says the issue is over. For every update or resolve of an injury/illness item include "evidence": a verbatim quote (at least two words) from an ATHLETE line.
 9. The notebook lists existing items with refs. Do not re-add what is already there.

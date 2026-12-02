@@ -19,6 +19,7 @@ import {
 } from "../intervals/mapper.js";
 import { enrichIntervalsWithStreams } from "../intervals/processor.js";
 import { normalizeSport } from "@intervals/shared/validators";
+import { todayFor } from "../../utils/dates.js";
 
 function toIso(daysAgo: number): string {
   const d = new Date();
@@ -218,6 +219,32 @@ export async function runSync(opts: { full?: boolean } = {}): Promise<void> {
   console.log("[sync] complete");
 }
 
+/**
+ * Best effort: when the FTP in Intervals moved by 2 W or more from the stored profile FTP, the athlete just tested
+ * (or deliberately reviewed) it, so reset the test counter to today in the athlete's timezone. Never throws, never
+ * fails the sync; a missing column/table (migration not applied) degrades silently. Logs the error class only.
+ */
+async function resetFtpTestDateIfFtpChanged(newFtp: number | null): Promise<void> {
+  try {
+    if (newFtp === null) return;
+    const { data } = await db
+      .from("athlete_profiles")
+      .select("ftp, timezone")
+      .eq("athlete_id", ATHLETE_ID)
+      .maybeSingle();
+    const stored = data?.ftp as number | null | undefined;
+    if (stored === null || stored === undefined || Math.abs(newFtp - stored) < 2) return;
+    const today = todayFor((data?.timezone as string | undefined) ?? "UTC", new Date());
+    const { error } = await db
+      .from("athlete_settings")
+      .upsert({ athlete_id: ATHLETE_ID, last_ftp_test_on: today }, { onConflict: "athlete_id" });
+    if (error) console.warn("[sync] ftp test date not recorded (schema or write error)");
+    else console.log("[sync] FTP changed in Intervals: test date reset");
+  } catch (err) {
+    console.warn(`[sync] ftp test date reset skipped (${err instanceof Error ? err.name : "unknown"})`);
+  }
+}
+
 /** Sync training thresholds and physical stats from Intervals.icu into the athlete profile */
 async function syncAthleteThresholds(): Promise<void> {
   try {
@@ -230,6 +257,9 @@ async function syncAthleteThresholds(): Promise<void> {
       maxHrRunning,
       weightKg,
     } = extractThresholds(athlete);
+
+    // Must read the stored FTP before it is overwritten below.
+    await resetFtpTestDateIfFtpChanged(ftp);
 
     const updates: Record<string, unknown> = {
       updated_at: new Date().toISOString(),

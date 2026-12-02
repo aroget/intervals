@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { renderProgressContext } from "./progressContext.js";
+import { renderProgressContext, ftpTestSection } from "./progressContext.js";
 
 const none = { ladder: [], ftp: null, gap: null, adherence: null, profile: [], recentReasons: { tired: 0, busy: 0, sick: 0 }, weekday: 3 };
 
@@ -44,5 +44,23 @@ describe("renderProgressContext", () => {
     expect(out).toContain("Wed");
     expect(out).toMatch(/tired/i);
     expect(out).toMatch(/today is a wednesday/i);
+  });
+});
+
+describe("ftpTestSection", () => {
+  it("is empty when no test is near", () => {
+    expect(ftpTestSection({ testToday: false, testTomorrow: false, yesterdayWasTest: false })).toEqual([]);
+  });
+  it("on test day: suspends the recovery-week hard-session rule for this one session, keeps safety limits, lets the athlete choose the protocol", () => {
+    const out = ftpTestSection({ testToday: true, testTomorrow: false, yesterdayWasTest: false }).join("\n");
+    expect(out).toContain("FTP TEST DAY");
+    expect(out).toMatch(/recovery week/i);
+    expect(out).toMatch(/hard limits|readiness/i);
+    expect(out).toMatch(/protocol/i);
+    expect(out).toMatch(/do not (set|change)|never write/i);
+  });
+  it("the day before: easy or rest; the day after: easy recovery", () => {
+    expect(ftpTestSection({ testToday: false, testTomorrow: true, yesterdayWasTest: false }).join(" ")).toMatch(/day before.*easy|easy.*day before/i);
+    expect(ftpTestSection({ testToday: false, testTomorrow: false, yesterdayWasTest: true }).join(" ")).toMatch(/after.*easy|easy.*after/i);
   });
 });

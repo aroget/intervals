@@ -58,3 +58,15 @@ export function renderProgressContext(i: ProgressRenderInput): string[] {
   }
   return out;
 }
+
+/** Context for a test the athlete scheduled (notebook intent tagged `ftp_test`). Pure; advisory text only. */
+export function ftpTestSection(i: { testToday: boolean; testTomorrow: boolean; yesterdayWasTest: boolean }): string[] {
+  if (i.testToday) {
+    return [
+      "FTP TEST DAY: the athlete scheduled an FTP test for today. For this one session the rule against hard sessions in a recovery week is suspended, but the HARD LIMITS and readiness still win (if readiness is low or rest, say so and suggest moving the test). Propose a standard protocol and let the athlete choose it (for example a 20-minute test with FTP about 95% of the average power, or a ramp test), with a proper warm-up and a cool-down. Do not set or change the athlete's FTP yourself: they update it in Intervals after the test. Tell them the result will also reset the key-session progression.",
+    ];
+  }
+  if (i.testTomorrow) return ["FTP TEST TOMORROW: the day before the test keep today easy or rest so the athlete arrives fresh."];
+  if (i.yesterdayWasTest) return ["FTP TEST YESTERDAY: the day after the test keep today easy recovery; do not stack another hard session."];
+  return [];
+}

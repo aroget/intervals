@@ -22,7 +22,7 @@ export function makeRecordAthleteFact(ctx: RecordAthleteFactContext): AgentTool<
   return {
     name: "recordAthleteFact",
     description:
-      "Record, correct or close a fact in the athlete's notebook (injury/pain, illness, travel or work windows, availability limits, a session they plan to do, preferences, races). Call it as soon as the athlete reveals something that should change how they are coached, using absolute YYYY-MM-DD dates. To update or resolve an existing item pass its ref (the [#xxxxxxxx] in the ATHLETE NOTEBOOK block). Resolving or relaxing an injury/illness item requires `evidence`: the athlete's own words, quoted verbatim from one of their messages. The result lists what was saved (`applied`), what was refused (`rejected`) and any upcoming prescribed workouts that now clash (`conflicts`).",
+      "Record, correct or close a fact in the athlete's notebook (injury/pain, illness, travel or work windows, availability limits, a session they plan to do, preferences, races). Call it as soon as the athlete reveals something that should change how they are coached, using absolute YYYY-MM-DD dates. To update or resolve an existing item pass its ref (the [#xxxxxxxx] in the ATHLETE NOTEBOOK block). Resolving or relaxing an injury/illness item requires `evidence`: the athlete's own words, quoted verbatim from one of their messages. If the athlete says they will do an FTP test on a date, record an intent item tagged `ftp_test` with a planned_session (bike, hard) on that date. The result lists what was saved (`applied`), what was refused (`rejected`) and any upcoming prescribed workouts that now clash (`conflicts`).",
     parametersJsonSchema: {
       type: "object",
       properties: {
