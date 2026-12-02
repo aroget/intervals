@@ -53,6 +53,12 @@ describe("extractorOpsToNotebookOps", () => {
       { ops: [{ op: "update", ref: "#aaaaaaaa", patch: { severity: 7 } }, { op: "resolve", ref: "aaaaaaaa", evidence: "knee is fine now" }] }, [knee], meta);
     expect(ops).toEqual([{ op: "update", id: K1, patch: { severity: 7 } }, { op: "resolve", id: K1, evidence: "knee is fine now" }]);
   });
+  it("accepts the evidence quote beside the patch and keeps one already inside it", () => {
+    const beside = extractorOpsToNotebookOps({ ops: [{ op: "update", ref: "#aaaaaaaa", patch: { severity: 7 }, evidence: "it got worse" }] }, [knee], meta);
+    expect(beside).toEqual([{ op: "update", id: K1, patch: { severity: 7, evidence: "it got worse" } }]);
+    const inside = extractorOpsToNotebookOps({ ops: [{ op: "update", ref: "#aaaaaaaa", patch: { severity: 7, evidence: "inner" }, evidence: "outer" }] }, [knee], meta);
+    expect(inside).toEqual([{ op: "update", id: K1, patch: { severity: 7, evidence: "inner" } }]);
+  });
   it("turns unknown refs, junk and unknown op types into invalid ops, and ignores non-arrays", () => {
     const ops = extractorOpsToNotebookOps({ ops: [{ op: "resolve", ref: "nope" }, "junk", { op: "delete" }] }, [knee], meta);
     expect(ops).toEqual([{ op: "invalid" }, { op: "invalid" }, { op: "invalid" }]);

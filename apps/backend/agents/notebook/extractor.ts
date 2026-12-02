@@ -38,8 +38,9 @@ export const EXTRACTOR_RULES = `1. Record only what the ATHLETE says about thems
 7. A correction of something already in the notebook is an "update" of that item (use its ref), never a duplicate "add".
 8. Resolve an item only when the athlete clearly says the issue is over. For every update or resolve of an injury/illness item include "evidence": a verbatim quote (at least two words) from an ATHLETE line.
 9. The notebook lists existing items with refs. Do not re-add what is already there.
-10. Do not record chit-chat, how a single session felt ("tired today"), training data, or advice from the coach.
-11. If nothing qualifies, output {"ops":[]}.`;
+10. Do not record chit-chat, how a single session felt ("tired today"), training data, or advice from the coach. Standing preferences are NOT chit-chat (see rule 12).
+11. If nothing qualifies, output {"ops":[]}.
+12. A standing preference or dislike the athlete states as a general fact ("I hate treadmill runs", "I prefer morning rides") IS worth recording: kind "preference", a short summary, no dates, no effects.`;
 
 function weekday(date: Date, timeZone: string): string {
   try {
@@ -65,6 +66,11 @@ Op shapes:
 {"op":"add","item":{...}}
 {"op":"update","ref":"#xxxxxxxx","patch":{summary?,startsOn?,endsOn?,priority?,effects?,tags?,severity?,trend?,evidence?}}
 {"op":"resolve","ref":"#xxxxxxxx","evidence":"<verbatim athlete quote>"}
+Examples (shapes only):
+{"ops":[{"op":"add","item":{"kind":"event","subtype":"travel","summary":"Holiday, short rides only","startsOn":"2026-12-12","endsOn":"2026-12-19","effects":[{"type":"max_duration","minutes":60}]}}]}
+{"ops":[{"op":"update","ref":"#abcd1234","patch":{"severity":7,"trend":"worse","evidence":"<verbatim athlete quote>"}}]}
+{"ops":[{"op":"resolve","ref":"#abcd1234","evidence":"<verbatim athlete quote>"}]}
+{"ops":[{"op":"add","item":{"kind":"preference","summary":"Dislikes treadmill runs"}}]}
 ${NOTEBOOK_VOCABULARY}
 
 Rules:
@@ -95,7 +101,11 @@ export function extractorOpsToNotebookOps(raw: unknown, items: NotebookItem[], m
     if (op.op === "update" || op.op === "resolve") {
       const id = resolveRef(typeof op.ref === "string" ? op.ref : undefined, items);
       if (!id) return { op: "invalid" };
-      return op.op === "update" ? { op: "update", id, patch: op.patch } : { op: "resolve", id, evidence: op.evidence };
+      if (op.op === "resolve") return { op: "resolve", id, evidence: op.evidence };
+      // Models sometimes put the evidence quote next to the patch instead of inside it; accept either (the quote is still verified later).
+      const patch = (op.patch && typeof op.patch === "object" ? { ...(op.patch as Record<string, unknown>) } : {}) as Record<string, unknown>;
+      if (patch.evidence === undefined && typeof op.evidence === "string") patch.evidence = op.evidence;
+      return { op: "update", id, patch };
     }
     return { op: "invalid" };
   });
