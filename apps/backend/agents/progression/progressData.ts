@@ -11,6 +11,7 @@ import {
 } from "../../data/processors/adherence.js";
 import { workMinutesAchieved } from "../../data/processors/sessionMatch.js";
 import { loadFtpTestSettings } from "../../settings/loadSettings.js";
+import { isMissingTableError } from "../../settings/missingTable.js";
 import { addDays, daysBetween } from "../../utils/dates.js";
 import { excusedDates } from "../notebook/effects.js";
 import { loadNotebook } from "../notebook/store.js";
@@ -179,10 +180,15 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
   const reasons = new Map<string, { reason: Reason; activityId: string | null }>();
   try {
     const { data, error } = await db.from("day_reasons").select("day, reason, activity_id").eq("athlete_id", athleteId).gte("day", from);
-    if (error) throw new Error("day_reasons");
+    if (error) {
+      // Only a missing table (migration not applied yet) is "no reasons"; any other failure makes excusals unknown.
+      if (!isMissingTableError(error)) bundle.incomplete.push("day_reasons");
+      throw new Error("day_reasons");
+    }
     for (const r of (data ?? []) as { day: string; reason: Reason; activity_id: string | null }[]) reasons.set(r.day, { reason: r.reason, activityId: r.activity_id });
   } catch (e) {
     console.warn("[progress] day_reasons unavailable:", errClass(e));
+    if (!bundle.incomplete.includes("day_reasons") && !(e instanceof Error && e.message === "day_reasons")) bundle.incomplete.push("day_reasons"); // a thrown network error
   }
   const recentFrom = addDays(asOf, -INTERRUPTION_DAYS);
   for (const [day, r] of reasons) {
