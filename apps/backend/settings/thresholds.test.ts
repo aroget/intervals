@@ -91,3 +91,11 @@ describe("redflag thresholds", () => {
     expect(thresholdValue("redflag.hrv_soft_sd", { overrides: { "redflag.hrv_soft_sd": 0.1 } })).toBe(0.5);
   });
 });
+
+describe("review thresholds", () => {
+  it("resolves review keys to their defaults", () => {
+    expect(thresholdValue("review.hrv_baseline_days")).toBe(60);
+    expect(thresholdValue("review.finalize_after_days")).toBe(14);
+    expect(thresholdValue("review.min_usable_flags")).toBe(3);
+  });
+});

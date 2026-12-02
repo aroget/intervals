@@ -46,6 +46,27 @@ export const THRESHOLDS = {
   "redflag.soft_to_hard_days": { default: 7, bounds: [1, 14], safety: "lower_is_safer" },
   // More than this many excused days in a 4-week block prompts a check-in.
   "notebook.excused_days_checkin": { default: 7, levels: { beginner: 5 } },
+  // Weekly review (Phase 4). Defaults pending coach review; none of these can loosen a safety limit.
+  "review.hrv_baseline_days": { default: 60 },
+  "review.hrv_min_baseline": { default: 14 },
+  "review.hrv_min_week_days": { default: 4 },
+  "review.hrv_swc_sd": { default: 0.5 },
+  "review.hrv_days_below": { default: 3 },
+  "review.sleep_sd": { default: 1 },
+  "review.sleep_min_nights": { default: 4 },
+  "review.load_week_ratio": { default: 1.25 },
+  "review.load_min_prior_weeks": { default: 2 },
+  "review.rpe_high": { default: 7 },
+  "review.adherence_missed_committed": { default: 2 },
+  "review.adherence_min_committed": { default: 3 },
+  "review.adherence_done_given_commit": { default: 0.6 },
+  "review.rpe_easy_sessions": { default: 3 },
+  "review.shortfall_ratio": { default: 0.8 },
+  "review.shortfall_count": { default: 2 },
+  "review.shortfall_min_rep_sec": { default: 120 },
+  "review.min_usable_flags": { default: 3 },
+  "review.lookback_weeks": { default: 4 },
+  "review.finalize_after_days": { default: 14 },
 } as const satisfies Record<string, ThresholdDef>;
 
 export type ThresholdKey = keyof typeof THRESHOLDS;
