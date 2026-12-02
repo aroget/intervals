@@ -20,6 +20,11 @@ describe("hrvStatus", () => {
   it("does not flag a week at baseline", () => {
     expect(hrvStatus([...base(60, () => 60), ...week(() => 60)], WS, WE, hth).flag).toBe(false);
   });
+  it("needs the week MEAN below the band too: 3 low days among 4 high ones do not flag", () => {
+    const noisy = base(60, (i) => (i % 2 ? 55 : 65));
+    const lowDays = (i: number) => (i < 3 ? 40 : 100);
+    expect(hrvStatus([...noisy, ...week(lowDays)], WS, WE, hth).flag).toBe(false);
+  });
   it("is null with a short baseline", () => {
     expect(hrvStatus([...base(10, () => 60), ...week(() => 40)], WS, WE, hth).flag).toBeNull();
   });

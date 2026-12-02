@@ -27,7 +27,9 @@ export function hrvStatus(
   const week = vals(points, weekStart, weekEnd, lnOk);
   if (base.length < th.minBaseline || week.length < th.minWeekDays) return { flag: null, weekN: week.length, baselineN: base.length };
   const lower = mean(base) - th.swcSd * sd(base);
-  return { flag: week.filter((x) => x < lower - EPS).length >= th.daysBelow, weekN: week.length, baselineN: base.length };
+  // Spec 3.7: the week's MEAN must be below the normal band AND at least daysBelow of its days must be below it.
+  const below = week.filter((x) => x < lower - EPS).length;
+  return { flag: mean(week) < lower - EPS && below >= th.daysBelow, weekN: week.length, baselineN: base.length };
 }
 
 export function sleepStatus(
