@@ -14,7 +14,7 @@ const vals = (pts: DayValue[], from: string, to: string, f: (x: number) => numbe
     .map((p) => f(p.value as number))
     .filter((x): x is number => x !== null && Number.isFinite(x));
 const lnOk = (x: number) => (x > 0 ? Math.log(x) : null);
-const id = (x: number) => x;
+const id = (x: number) => (x > 0 ? x : null); // 0 h of sleep is a missing sync, not a night without sleep
 const EPS = 1e-9; // float tolerance so a week exactly at a flat baseline never flags
 
 export function hrvStatus(

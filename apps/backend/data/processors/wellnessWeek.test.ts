@@ -85,6 +85,8 @@ describe("sleepStatus", () => {
     expect(sleepStatus([{ date: addDays(edge, -1), value: 7 }, ...week(() => 7)], WS, WE, sth).baselineN).toBe(0);
     expect(sleepStatus([...week(() => 7), { date: addDays(WE, 1), value: 1 }], WS, WE, sth).weekN).toBe(7);
     const pts = [...base(30, (i) => (i % 3 === 0 ? null : 7)), ...week(() => 7)];
-    expect(sleepStatus(pts, WS, WE, sth).baselineN).toBe(20); // null ignored; sleep does not filter 0 (unlike HRV)
+    expect(sleepStatus(pts, WS, WE, sth).baselineN).toBe(20); // null ignored
+    const withZero = [...base(30, (i) => (i % 3 === 0 ? 0 : 7)), ...week(() => 7)];
+    expect(sleepStatus(withZero, WS, WE, sth).baselineN).toBe(20); // 0 h is a missing sync, like HRV 0
   });
 });
