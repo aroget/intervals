@@ -15,6 +15,8 @@ export interface TraceInput {
   adaptedReason: string | null;
   redFlag: "none" | "soft" | "hard";
   model: string | null;
+  /** Up to 3 short progression facts (ladder target, FTP check). */
+  progress?: string[];
 }
 
 export interface DecisionTrace {
@@ -32,6 +34,7 @@ export interface DecisionTrace {
   adaptedReason: string | null;
   redFlag: TraceInput["redFlag"];
   model: string | null;
+  progress: string[];
 }
 
 export function buildTrace(i: TraceInput): DecisionTrace {
@@ -41,6 +44,7 @@ export function buildTrace(i: TraceInput): DecisionTrace {
     readiness: i.readiness, limits: i.limits,
     notebook: i.applied.map((a) => ({ ref: a.ref, summary: a.summary.slice(0, 80), effects: a.effects })),
     plannedSession: i.plannedSession, fallbackUsed: i.fallbackUsed, adaptedReason: i.adaptedReason, redFlag: i.redFlag, model: i.model,
+    progress: (i.progress ?? []).slice(0, 3).map((s) => s.slice(0, 120)),
   };
 }
 
@@ -67,6 +71,7 @@ export function explainTrace(t: DecisionTrace): string[] {
   }
   if (t.limits.length) out.push(`Limits applied: ${t.limits.join("; ")}.`);
   if (t.notebook.length) out.push(`Based on your notebook: ${t.notebook.map((n) => n.summary).join("; ")}.`);
+  for (const line of t.progress ?? []) out.push(`Progression: ${line}.`);
   if (t.plannedSession) out.push("It uses the session you said you wanted.");
   if (t.fallbackUsed) out.push("The coach could not produce a workout within these limits, so a simple, safe session was used instead.");
   if (t.redFlag === "soft") out.push("Your recovery markers are off baseline, so intensity is paused for a couple of days.");

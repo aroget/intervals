@@ -47,14 +47,21 @@ function intensityScore(i: number | null, intensity: string): number {
   return clamp01(1 - out / 0.1);
 }
 
+/** Minutes spent at (or above) the prescribed hard-phase power; null when there is no hard structure or no FTP. */
+export function workMinutesAchieved(phases: RxForMatch["phases"], efforts: ActForMatch["efforts"], ftp: number | null): number | null {
+  if (ftp === null) return null;
+  const work = phases.filter((p) => p.intensityPct >= 90);
+  if (!work.length) return null;
+  const thresholdW = 0.92 * (Math.min(...work.map((p) => p.intensityPct)) / 100) * ftp;
+  return efforts.filter((e) => e.watts >= thresholdW).reduce((a, e) => a + e.minutes, 0);
+}
+
 /** Minutes spent at (or above) the prescribed hard-phase power vs the prescribed minutes; null when there is no hard structure to compare. */
 function structureScore(rx: RxForMatch, act: ActForMatch, ftp: number | null): number | null {
-  if (ftp === null || family(rx.sport) !== "bike") return null;
-  const work = rx.phases.filter((p) => p.intensityPct >= 90);
-  if (!work.length) return null;
-  const expectedMin = work.reduce((a, p) => a + p.durationMin, 0);
-  const thresholdW = 0.92 * (Math.min(...work.map((p) => p.intensityPct)) / 100) * ftp;
-  const actualMin = act.efforts.filter((e) => e.watts >= thresholdW).reduce((a, e) => a + e.minutes, 0);
+  if (family(rx.sport) !== "bike") return null;
+  const actualMin = workMinutesAchieved(rx.phases, act.efforts, ftp);
+  if (actualMin === null) return null;
+  const expectedMin = rx.phases.filter((p) => p.intensityPct >= 90).reduce((a, p) => a + p.durationMin, 0);
   const hi = Math.max(actualMin, expectedMin);
   return hi === 0 ? 0 : Math.min(actualMin, expectedMin) / hi;
 }

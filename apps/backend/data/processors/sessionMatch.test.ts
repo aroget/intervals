@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { matchSession, type ActForMatch, type RxForMatch } from "./sessionMatch.js";
+import { matchSession, workMinutesAchieved, type ActForMatch, type RxForMatch } from "./sessionMatch.js";
 
 const phases = [{ label: "Warm Up", durationMin: 15, intensityPct: 62 }, { label: "Main Set", durationMin: 20, intensityPct: 112 }, { label: "Cool Down", durationMin: 15, intensityPct: 55 }];
 const hardBike: RxForMatch = { sport: "bike", intensity: "hard", durationMin: 90, sessionType: "key", phases };
@@ -36,5 +36,15 @@ describe("matchSession", () => {
     const run: RxForMatch = { sport: "run", intensity: "easy", durationMin: 60, sessionType: "endurance", phases: [] };
     const r = matchSession(run, { sport: "run", durationSecs: 60 * 60, tss: null, intensityFactor: null, efforts: [] }, null);
     expect(r.verdict).not.toBe("unlikely");
+  });
+});
+
+describe("workMinutesAchieved", () => {
+  it("sums efforts at or above 92% of the lowest hard-phase power", () => {
+    expect(workMinutesAchieved(phases, [eff(4, 263), eff(4, 150), eff(3, 250)], 241)).toBe(7);
+  });
+  it("is null without FTP or hard phases", () => {
+    expect(workMinutesAchieved(phases, [eff(4, 263)], null)).toBeNull();
+    expect(workMinutesAchieved([{ label: "Z2", durationMin: 60, intensityPct: 65 }], [eff(4, 263)], 241)).toBeNull();
   });
 });
