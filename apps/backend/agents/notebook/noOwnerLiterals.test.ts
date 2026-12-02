@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(__dirname, "..", "..");
-const TARGETS = ["agents/notebook", "agents/safety", "settings", "data/processors/completion.ts", "data/processors/completion.test.ts", "scripts/completionReport.ts", "api/routes/notebook.ts", "agents/chat/notebookContext.ts", "agents/tools/recordAthleteFact.ts", "data/intervals/calendarIngest.ts", "data/processors/sessionMatch.ts", "data/processors/adherence.ts", "agents/progression/progression.ts"];
+const TARGETS = ["agents/notebook", "agents/safety", "settings", "data/processors/completion.ts", "data/processors/completion.test.ts", "scripts/completionReport.ts", "api/routes/notebook.ts", "agents/chat/notebookContext.ts", "agents/tools/recordAthleteFact.ts", "data/intervals/calendarIngest.ts", "data/processors/sessionMatch.ts", "data/processors/adherence.ts", "agents/progression/progression.ts", "agents/progression/ftpTrust.ts", "agents/progression/gapCheck.ts"];
 const SELF = "agents/notebook/noOwnerLiterals.test.ts";
 
 // Patterns that betray owner-specific values: Intervals athlete ids, place names, the owner's cycle start,
