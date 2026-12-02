@@ -72,9 +72,27 @@ describe("buildWeekReview", () => {
     expect(r.cause).toBe("adherence");
   });
   it("owner-like funnel with ok recovery -> none", () => {
-    const r = buildWeekReview(base({ hrv: st(false), sleep: st(false), shortfalls: { evaluated: 3, count: 0 }, funnel: funnel({ commitRate: 0.29, committed: 2, doneGivenCommit: 1 }) }), th);
+    const r = buildWeekReview(base({ hrv: st(false), sleep: st(false), shortfalls: { evaluated: 3, count: 0 }, funnel: funnel({ commitRate: 2 / 7, committed: 2, doneCommitted: 2, missedCommitted: 0, doneGivenCommit: 1, doneUncommitted: 4 }) }), th);
     expect(r.tier).toBe("ok");
     expect(r.cause).toBe("none");
+  });
+  it("external beats training when a stressor is present and load_stress is true", () => {
+    const stressors = [{ id: "abcd1234", kind: "illness", subtype: null }];
+    const r = buildWeekReview(base({ hrv: st(true), sleep: st(false), load: LOAD_HIGH, stressors }), th);
+    expect(r.flags.load_stress).toBe(true);
+    expect(r.tier).toBe("strained");
+    expect(r.cause).toBe("external");
+  });
+  it("minUsableFlags 4: thin data never beats the full-data rule", () => {
+    const th4 = { ...th, minUsableFlags: 4 };
+    // 3 usable (hrv, sleep, shortfalls), all true
+    expect(buildWeekReview(base({ hrv: st(true), sleep: st(true), shortfalls: { evaluated: 3, count: 2 } }), th4).tier).toBe("debt");
+    // 3 usable, 1 true
+    expect(buildWeekReview(base({ hrv: st(true), sleep: st(false), shortfalls: { evaluated: 3, count: 0 } }), th4).tier).toBe("insufficient");
+    // 4 usable, 3 true
+    const r = buildWeekReview(base({ hrv: st(true), sleep: st(true), load: LOAD_HIGH, shortfalls: { evaluated: 3, count: 0 } }), th4);
+    expect(r.usable).toBe(4);
+    expect(r.tier).toBe("debt");
   });
   it("load: 1 prior week -> null", () => {
     const r = buildWeekReview(base({ load: { weekTss: 400, priorTss: [300], suggestedTss: null } }), th);
@@ -109,7 +127,7 @@ describe("explainReview", () => {
     const stressors = [{ id: "abcd1234", kind: "illness", subtype: "flu" }];
     const r = buildWeekReview(base({ hrv: st(true), sleep: st(true), shortfalls: { evaluated: 3, count: 0 }, stressors }), th);
     const s = explainReview(r).join(" ");
-    expect(s).toContain("Not enough data for: load_stress, subjective_strain");
+    expect(s).toContain("Not enough data for: load, subjective strain");
     expect(s).toContain("Of 3 sessions you pushed, 3 were done; 3 more were done without being pushed.");
     expect(s).toContain("illness");
     expect(s).not.toContain("abcd1234");
@@ -118,7 +136,37 @@ describe("explainReview", () => {
     expect(explainReview(u).join(" ")).toContain("Recovery was down (HRV below your baseline) and I can't see why — anything stressful, poor sleep, illness?");
 
     const i = explainReview(buildWeekReview(base(), th)).join(" ");
-    expect(i).toContain("Not enough data for: hrv, sleep");
+    expect(i).toContain("Not enough data for: HRV, sleep");
     expect(i.toLowerCase()).toContain("insufficient");
+  });
+  it("strain-only unexplained does not claim recovery was down", () => {
+    const r = buildWeekReview(base({ rpe: { easyHighCount: 3, easyRatedSessions: 4 }, shortfalls: { evaluated: 3, count: 2 } }), th);
+    expect(r.tier).toBe("strained");
+    expect(r.cause).toBe("unexplained");
+    const s = explainReview(r).join(" ");
+    expect(s).not.toContain("Recovery was down");
+    expect(s).toContain("Strain signals were up (easy sessions felt hard, key sessions fell short) and I can't see why — anything stressful, poor sleep, illness?");
+  });
+  it("prints the real missed count, singular and plural", () => {
+    const mk = (n: number, o: Partial<WeekFunnel> = {}) =>
+      explainReview(buildWeekReview(base({ hrv: st(false), sleep: st(false), shortfalls: { evaluated: 3, count: 0 }, funnel: funnel({ missedCommitted: n, ...o }) }), th)).join(" ");
+    expect(mk(3)).toContain("3 committed sessions were missed.");
+    // adherence via low done-given-commit, below the missed threshold
+    const one = mk(1, { doneCommitted: 2, doneGivenCommit: 0.5 });
+    expect(one).toContain("1 committed session was missed.");
+    expect(one).not.toContain("Several");
+  });
+  it("committed 0 does not print 'Of 0 sessions'", () => {
+    const f = funnel({ committed: 0, doneCommitted: 0, missedCommitted: 0, doneGivenCommit: null, doneUncommitted: 2 });
+    const s = explainReview(buildWeekReview(base({ funnel: f }), th)).join(" ");
+    expect(s).not.toContain("Of 0");
+    expect(s).toContain("You didn't push any sessions this week; 2 were done without being pushed.");
+    const z = explainReview(buildWeekReview(base({ funnel: { ...f, doneUncommitted: 0 } }), th)).join(" ");
+    expect(z).toContain("You didn't push any sessions this week.");
+    expect(z).not.toContain("without being pushed");
+  });
+  it("not-enough-data list uses display names", () => {
+    const s = explainReview(buildWeekReview(base(), th)).join(" ");
+    expect(s).toContain("Not enough data for: HRV, sleep, load, subjective strain, easier-than-prescribed");
   });
 });

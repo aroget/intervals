@@ -32,8 +32,8 @@ export interface WeekReview {
 
 const FLAG_ORDER: FlagName[] = ["hrv_suppressed", "sleep_debt", "load_stress", "subjective_strain", "easier_than_prescribed"];
 const FLAG_LABEL: Record<FlagName, string> = {
-  hrv_suppressed: "hrv", sleep_debt: "sleep", load_stress: "load_stress",
-  subjective_strain: "subjective_strain", easier_than_prescribed: "easier_than_prescribed",
+  hrv_suppressed: "HRV", sleep_debt: "sleep", load_stress: "load",
+  subjective_strain: "subjective strain", easier_than_prescribed: "easier-than-prescribed",
 };
 
 export function buildWeekReview(i: WeekReviewInput, th: ReviewThresholds): WeekReview {
@@ -55,7 +55,7 @@ export function buildWeekReview(i: WeekReviewInput, th: ReviewThresholds): WeekR
   const trues = values.filter((v) => v === true).length;
 
   let tier: Tier;
-  if (usable < th.minUsableFlags) tier = trues >= 2 ? "strained" : "insufficient";
+  if (usable < th.minUsableFlags) tier = trues >= 3 ? "debt" : trues >= 2 ? "strained" : "insufficient";
   else tier = trues <= 1 ? "ok" : trues === 2 ? "strained" : "debt";
 
   let cause: Cause;
@@ -81,7 +81,11 @@ export function buildWeekReview(i: WeekReviewInput, th: ReviewThresholds): WeekR
 export function explainReview(r: WeekReview): string[] {
   const out: string[] = [];
   const f = r.metrics.funnel;
-  out.push(`Of ${f.committed} sessions you pushed, ${f.doneCommitted} were done; ${f.doneUncommitted} more were done without being pushed.`);
+  if (f.committed === 0) {
+    out.push(`You didn't push any sessions this week${f.doneUncommitted > 0 ? `; ${f.doneUncommitted} were done without being pushed` : ""}.`);
+  } else {
+    out.push(`Of ${f.committed} sessions you pushed, ${f.doneCommitted} were done; ${f.doneUncommitted} more were done without being pushed.`);
+  }
 
   if (r.tier === "insufficient") out.push("Insufficient data to judge recovery this week.");
   const down: string[] = [];
@@ -98,11 +102,22 @@ export function explainReview(r: WeekReview): string[] {
       case "training":
         out.push(`Recovery was down${what}, after a load jump this week.`);
         break;
-      default:
-        out.push(`Recovery was down${what} and I can't see why — anything stressful, poor sleep, illness?`);
+      default: {
+        if (down.length) {
+          out.push(`Recovery was down${what} and I can't see why — anything stressful, poor sleep, illness?`);
+        } else {
+          const strain: string[] = [];
+          if (r.flags.subjective_strain) strain.push("easy sessions felt hard");
+          if (r.flags.easier_than_prescribed) strain.push("key sessions fell short");
+          out.push(`Strain signals were up (${strain.join(", ")}) and I can't see why — anything stressful, poor sleep, illness?`);
+        }
+      }
     }
   }
-  if (r.cause === "adherence") out.push("Several committed sessions were missed.");
+  if (r.cause === "adherence") {
+    const n = f.missedCommitted;
+    out.push(`${n} committed ${n === 1 ? "session was" : "sessions were"} missed.`);
+  }
   if (r.flags.subjective_strain) out.push("Easy sessions felt hard.");
   if (r.flags.easier_than_prescribed) out.push("Several sessions were done easier than prescribed.");
 

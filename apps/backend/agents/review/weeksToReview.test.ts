@@ -65,4 +65,19 @@ describe("weeksToReview", () => {
     expect(starts).toContain("2026-11-23");
     expect(r.supersede).toEqual([]);
   });
+  it("shift by 7: weekNumber comes from the NEW cycle start", () => {
+    const oldCs = "2026-10-26"; // old alignment: 2026-11-16 is week 4
+    const newCs = addDays(oldCs, 7); // new alignment: 2026-11-16 is week 3
+    const rows = [ex("2026-11-16", { cycleStartDate: oldCs })];
+    const r = weeksToReview(newCs, "2026-12-02", rows, th);
+    const w = r.compute.find((x) => x.weekStart === "2026-11-16")!;
+    expect(w.weekNumber).toBe(3);
+    expect(r.supersede).toEqual([]);
+  });
+  it("lookback weeks before the cycle start are still computed, numbered by cycleWeekBounds (current behaviour)", () => {
+    // today is in week 2 of the first block; 3 of the 4 lookback weeks precede CS.
+    const r = weeksToReview(CS, "2026-11-10", [], th);
+    expect(r.compute.map((w) => w.weekStart)).toEqual(["2026-11-02", "2026-10-26", "2026-10-19", "2026-10-12"]);
+    expect(r.compute.map((w) => w.weekNumber)).toEqual([1, 4, 3, 2]) // pre-cycle weeks wrap around modulo 4;
+  });
 });
