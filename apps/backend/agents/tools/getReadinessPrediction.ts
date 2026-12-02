@@ -5,6 +5,7 @@
 import { loadWellness, loadActivities, loadProfile } from "../../db/loaders.js";
 import { buildComputedMetrics } from "../../data/processors/readiness.js";
 import { predictTomorrowReadiness } from "../../data/processors/readinessPrediction.js";
+import { todayFor } from "../../utils/dates.js";
 import type { AgentTool } from "../llm/types.js";
 
 export const getReadinessPrediction: AgentTool<{ athleteId: string }, string> =
@@ -33,7 +34,7 @@ export const getReadinessPrediction: AgentTool<{ athleteId: string }, string> =
         loadActivities(athleteId, 30),
       ]);
 
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayFor(profile.timezone ?? "UTC", new Date());
       const metrics = buildComputedMetrics({
         logs: wellness,
         activities,

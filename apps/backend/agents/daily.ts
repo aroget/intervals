@@ -438,6 +438,7 @@ export async function runDailyAnalysis(
     confirmed: !!current?.athleteConfirmedAt,
     readiness: recovery.readiness,
     limits: ctx.limits,
+    progress: ctx.progressTrace,
     applied: ctx.applied,
     plannedSession: !!ctx.plannedRequest,
     adaptedReason: plan.reason,
@@ -577,25 +578,25 @@ if (import.meta.url === `file://${process.argv[1]}`) {
  */
 export async function replanWeekWorkouts(
   athleteId: string,
-  fromDate: string = new Date().toISOString().slice(0, 10),
+  fromDate?: string,
   notes?: string,
   days = 7,
 ): Promise<
   { date: string; sport: string; durationMin: number; intensity: string }[]
 > {
-  const dates: string[] = [];
-  for (let i = 0; i < days; i++) {
-    const d = new Date(fromDate);
-    d.setDate(d.getDate() + i);
-    dates.push(d.toISOString().slice(0, 10));
-  }
-
   const [profile, logs, activities, recentAnalyses] = await Promise.all([
     loadProfile(athleteId),
     loadWellness(athleteId, 60),
     loadActivities(athleteId, 90),
     loadDailyAnalyses(athleteId, { limit: 1 }),
   ]);
+  const startDate = fromDate ?? todayFor(profile.timezone ?? "UTC", new Date());
+  const dates: string[] = [];
+  for (let i = 0; i < days; i++) {
+    const d = new Date(startDate);
+    d.setDate(d.getDate() + i);
+    dates.push(d.toISOString().slice(0, 10));
+  }
   const latestAnalysis = recentAnalyses[0] ?? null;
 
   if (!profile.cycleStartDate) {
@@ -720,7 +721,7 @@ export async function replanWeekWorkouts(
           committed: false, confirmed: false,
           readiness: date === analysisDate ? recoveryContext.readiness : "moderate",
           limits: ctx.limits, applied: ctx.applied, plannedSession: !!ctx.plannedRequest && !notes, fallbackUsed,
-          adaptedReason: null, redFlag: ctx.redFlag, model: MODEL,
+          adaptedReason: null, redFlag: ctx.redFlag, model: MODEL, progress: ctx.progressTrace,
         }),
       },
       { intent: "system", source: "replan" },

@@ -18,6 +18,16 @@ describe("buildTrace", () => {
   });
 });
 
+describe("progress lines", () => {
+  it("are carried (max 3) and explained", () => {
+    const t = buildTrace({ ...base, progress: ["vo2max target 22 min"] });
+    expect(t.progress).toEqual(["vo2max target 22 min"]);
+    expect(explainTrace(t)).toContain("Progression: vo2max target 22 min.");
+    expect(buildTrace({ ...base, progress: ["a", "b", "c", "d"] }).progress).toHaveLength(3);
+    expect(buildTrace(base).progress).toEqual([]);
+  });
+});
+
 describe("explainTrace", () => {
   it("explains a kept locked workout", () => {
     expect(explainTrace(buildTrace({ ...base, outcome: "kept", committed: true }))).toEqual([

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { buildAthleteContext } from "../../agents/planning/athleteContext.js";
 import {
   loadProfile,
+  loadAthleteToday,
   loadWellness,
   loadActivities,
   loadDailyAnalysis,
@@ -15,7 +16,7 @@ import { intervalsCommitDeps } from "../../data/intervals/commitDeps.js";
 import { commitPrescription } from "../../data/intervals/commit.js";
 import { savePrescription } from "../../agents/prescriptions/save.js";
 import { prescriptionDeps } from "../../agents/prescriptions/prescriptionDeps.js";
-import { getTodayDate, isIsoDate } from "../../utils/dates.js";
+import { isIsoDate, todayFor } from "../../utils/dates.js";
 import type { CoachOutput } from "../../agents/coach/schema.js";
 
 const workout = new Hono();
@@ -40,14 +41,13 @@ workout.post("/:athleteId/generate", async (c) => {
     return c.json({ error: "sport and durationMin are required" }, 400);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-
   // Load all data in parallel
   const [profile, logs, activities] = await Promise.all([
     loadProfile(athleteId),
     loadWellness(athleteId, 60),
     loadActivities(athleteId, 90),
   ]);
+  const today = todayFor(profile.timezone ?? "UTC", new Date());
 
   if (!profile.cycleStartDate) {
     return c.json({ error: "Athlete profile missing cycle_start_date" }, 400);
@@ -115,7 +115,7 @@ workout.post("/:athleteId/push", async (c) => {
   if (body.date !== undefined && !isIsoDate(body.date)) {
     return c.json({ error: "date must be a valid YYYY-MM-DD date" }, 400);
   }
-  const date = body.date ?? getTodayDate();
+  const date = body.date ?? (await loadAthleteToday(athleteId));
 
   const [existing] = await loadPrescribedWorkouts(athleteId, { from: date, to: date });
 

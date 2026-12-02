@@ -8,6 +8,8 @@ import { classifyCompletion, completionRates, type CompletionResult } from "../d
 import { excusedDates } from "../agents/notebook/effects.js";
 import { loadNotebook } from "../agents/notebook/store.js";
 import { addDays, todayFor } from "../utils/dates.js";
+import { adherenceRates, commitProfile } from "../data/processors/adherence.js";
+import { loadProgressInputs } from "../agents/progression/progressData.js";
 
 const athleteId = process.env.INTERVALS_ATHLETE_ID;
 if (!athleteId) throw new Error("INTERVALS_ATHLETE_ID must be set");
@@ -68,4 +70,10 @@ console.log("commitRate:", rates.commitRate === null ? "n/a" : rates.commitRate.
 const unpaired = rows.filter((x) => x.r.state === "done_unpaired").sort((a, b) => a.date.localeCompare(b.date));
 console.log(`\ndone_unpaired (done, but Intervals did not pair — off target): ${unpaired.length}`);
 for (const u of unpaired) console.log(`  ${u.date}  ${u.r.activityName}  durationRatio=${u.r.durationRatio?.toFixed(2) ?? "n/a"}${u.r.inferredCommit ? "  [inferred commit]" : ""}`);
+
+// Adherence (independent of push): classifyDay over the same prescriptions and activities, plus the weekday commit profile.
+const progress = await loadProgressInputs(athleteId, today);
+console.log("\nadherence (last 90 days, independent of push):", adherenceRates(progress.results));
+console.log("weekday commit profile (1=Mon..7=Sun):");
+for (const p of commitProfile(progress.results)) console.log(`  ${p.weekday}  rate=${p.rate === null ? "n/a" : p.rate.toFixed(2)}  done=${p.done}/${p.prescribed}  medianMin=${p.medianMin ?? "n/a"}  p80Min=${p.p80Min ?? "n/a"}`);
 process.exit(0);

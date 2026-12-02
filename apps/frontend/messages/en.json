@@ -17,6 +17,19 @@
     "toggleMenu": "Toggle menu"
   },
   "dashboard": {
+    "missed": {
+      "title": "Missed sessions",
+      "subtitle": "No activity was found for these planned sessions. What happened?",
+      "tired": "Too tired",
+      "busy": "Too busy",
+      "sick": "Sick or injured",
+      "planned_rest": "Planned rest",
+      "did_differently": "I did something else",
+      "other": "Other",
+      "pick": "Which activity was it?",
+      "saved": "Thanks, noted.",
+      "error": "That didn't work. Please try again."
+    },
     "health": {
       "title": "HEALTH METRICS",
       "hrv": "HRV",

@@ -1,5 +1,6 @@
 import type { AgentTool } from "../llm/types.js";
 import { loadProfile } from "../../db/loaders.js";
+import { todayFor } from "../../utils/dates.js";
 import {
   getCyclePosition,
   getDayOfWeek,
@@ -42,7 +43,7 @@ export const getCyclePosition_tool: AgentTool<
     }
     if (!profile.cycleStartDate) return null;
 
-    const targetDate = today ?? new Date().toISOString().slice(0, 10);
+    const targetDate = today ?? todayFor(profile.timezone ?? "UTC", new Date());
     const position = getCyclePosition(profile.cycleStartDate, targetDate);
     const dayName = getDayOfWeek(targetDate);
 

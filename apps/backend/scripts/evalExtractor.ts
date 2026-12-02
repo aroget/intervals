@@ -27,7 +27,7 @@ for (const f of FIXTURES) {
     );
     const planned = planNotebookOps(items, ops, { today: todayFor(f.timeZone, now), actor: "llm", athleteMessages, evidenceMinSeverity: 4 });
     const s = scoreFixture(f, planned.changes.map((c) => c.change));
-    const failures = [...s.failures, ...planned.rejected.map((r) => `rejected: ${r.reason}`)];
+    const failures = [...s.failures, ...planned.rejected.map((r) => `rejected: ${r.reason}${r.detail ? ` (${r.detail})` : ""}`)];
     if (!failures.length) passed++;
     console.log(`${failures.length ? "FAIL" : "ok  "} ${f.name}${failures.length ? ` — ${failures.join("; ")}` : ""}`);
   } catch (e) {

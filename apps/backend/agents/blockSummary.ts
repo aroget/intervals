@@ -29,6 +29,7 @@ import {
   loadDailyAnalysis,
   loadGoalMilestones,
 } from "../db/loaders.js";
+import { todayFor } from "../utils/dates.js";
 import { chat } from "./llm/adapter.js";
 import {
   analyzeAllRecoveryPatterns,
@@ -248,12 +249,12 @@ Write a short narrative summary (4-6 sentences, plain text, no markdown) of how 
  */
 export async function runBlockSummary(
   athleteId: string = ATHLETE_ID,
-  today: string = new Date().toISOString().slice(0, 10),
+  todayArg?: string,
   force = false,
 ): Promise<void> {
-  console.log(`[blockSummary] Checking cycle boundary for ${athleteId} on ${today}`);
-
   const profile = await loadProfile(athleteId);
+  const today = todayArg ?? todayFor(profile.timezone ?? "UTC", new Date());
+  console.log(`[blockSummary] Checking cycle boundary for ${athleteId} on ${today}`);
   if (!profile.cycleStartDate) {
     console.log(
       "[blockSummary] Athlete profile missing cycle_start_date, skipping",

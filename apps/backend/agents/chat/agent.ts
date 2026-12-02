@@ -21,6 +21,8 @@ import { getAthleteProfile } from "../tools/getAthleteProfile.js";
 import { searchMemory } from "../tools/searchMemory.js";
 import { makeRecordAthleteFact } from "../tools/recordAthleteFact.js";
 import { loadNotebook } from "../notebook/store.js";
+import { buildProgressContext } from "../progression/progressData.js";
+import { addDays, todayFor } from "../../utils/dates.js";
 import { renderNotebookBlock } from "./notebookContext.js";
 import { getCyclePosition_tool } from "../tools/getCyclePosition.js";
 import { getDailyAnalyses } from "../tools/getDailyAnalyses.js";
@@ -39,6 +41,7 @@ import {
   loadPrescribedWorkouts,
   loadDailyAnalyses,
   loadGoalMilestones,
+  loadAthleteToday,
 } from "../../db/loaders.js";
 import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 import type { AgentTool, Message, UserContent } from "../llm/types.js";
@@ -161,14 +164,9 @@ async function buildCrossSessionContext(
  * message.
  */
 async function buildScheduleContext(athleteId: string): Promise<string> {
-  const today = new Date().toISOString().slice(0, 10);
-  const in7 = new Date();
-  in7.setDate(in7.getDate() + 7);
-  const in7Str = in7.toISOString().slice(0, 10);
-
-  const since14 = new Date();
-  since14.setDate(since14.getDate() - 14);
-  const since14Str = since14.toISOString().slice(0, 10);
+  const today = await loadAthleteToday(athleteId);
+  const in7Str = addDays(today, 7);
+  const since14Str = addDays(today, -14);
 
   const [prescribedRes, activitiesRes] = await Promise.allSettled([
     loadPrescribedWorkouts(athleteId, { from: today, to: in7Str }),
@@ -238,9 +236,14 @@ async function buildGoalContext(athleteId: string): Promise<string> {
       loadGoalMilestones(athleteId, { excludeStatus: "superseded" }),
     ]);
 
-    if (!milestones.length) return "";
+    // Advisory: only the FTP check and goal realism are useful in chat (the ladder is for the planner).
+    const progressSections = (
+      await buildProgressContext(athleteId, todayFor(profile.timezone ?? "UTC", new Date()), { only: ["ftp", "gap"] }).catch(() => ({ sections: [] as string[] }))
+    ).sections.filter((s) => s.startsWith("FTP CHECK") || s.startsWith("GOAL REALISM"));
 
-    const today = new Date().toISOString().slice(0, 10);
+    if (!milestones.length) return progressSections.join("\n\n");
+
+    const today = todayFor(profile.timezone ?? "UTC", new Date());
     const { progress, issues } = evaluateGoalHealth(
       profile,
       milestones,
@@ -258,7 +261,7 @@ async function buildGoalContext(athleteId: string): Promise<string> {
     if (issues.length) {
       lines.push("  Issues: " + issues.map((i) => `[${i.type}] ${i.description}`).join(" "));
     }
-    return lines.join("\n");
+    return [lines.join("\n"), ...progressSections].join("\n\n");
   } catch (err) {
     console.warn("[chat] buildGoalContext failed (non-fatal):", err);
     return "";

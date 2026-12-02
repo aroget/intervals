@@ -256,6 +256,127 @@ function PushButton({ workout }: { workout: Workout }) {
   );
 }
 
+// ── MissedSessions ────────────────────────────────────────────────────────────
+
+interface MissedDay {
+  date: string;
+  sport: string;
+  intensity: string;
+  durationMin: number | null;
+  candidates: { id: string; name: string; durationMin: number; sport: string }[];
+}
+
+const MISSED_REASONS = [
+  "tired",
+  "busy",
+  "sick",
+  "planned_rest",
+  "did_differently",
+  "other",
+] as const;
+
+function MissedSessions() {
+  const t = useTranslations("dashboard.missed");
+  const { data, mutate } = useSWR<{ days: MissedDay[] }>(
+    `${API_URL}/adherence/${ATHLETE_ID}/unresolved?days=14`,
+    fetcher,
+    { revalidateOnFocus: false },
+  );
+  const [picking, setPicking] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function send(date: string, reason: string, activityId?: string) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const res = await fetch(`${API_URL}/adherence/${ATHLETE_ID}/reason`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date, reason, activityId }),
+      });
+      if (!res.ok) throw new Error("request failed");
+      setPicking(null);
+      await mutate();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const days = Array.isArray(data?.days) ? data.days : [];
+  if (days.length === 0) return null;
+
+  return (
+    <div className="rounded-2xl border border-border bg-bg-card p-4 sm:p-6 space-y-4 shadow-sm">
+      <div className="space-y-1">
+        <h2 className="text-xs font-semibold tracking-[0.15em] uppercase text-muted">
+          {t("title")}
+        </h2>
+        <p className="text-sm text-muted">{t("subtitle")}</p>
+      </div>
+      {failed && <p className="text-sm text-orange">{t("error")}</p>}
+      {days.map((d) => {
+        const label = new Date(`${d.date}T00:00:00Z`).toLocaleDateString(
+          undefined,
+          { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" },
+        );
+        const detail = [
+          d.sport,
+          d.intensity,
+          d.durationMin !== null ? `${d.durationMin} min` : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        return (
+          <div key={d.date} className="space-y-2">
+            <div className="text-sm font-medium text-text">
+              {label} — {detail}
+            </div>
+            {picking === d.date ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted">{t("pick")}</p>
+                <div className="flex flex-wrap gap-2">
+                  {d.candidates.map((a) => (
+                    <button
+                      key={a.id}
+                      disabled={busy}
+                      onClick={() => send(d.date, "did_differently", a.id)}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-border text-muted hover:text-text hover:bg-[var(--bg-assistant)] transition-colors disabled:opacity-50"
+                    >
+                      {a.name || a.sport}, {a.durationMin} min
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {MISSED_REASONS.filter(
+                  (r) => r !== "did_differently" || d.candidates.length > 0,
+                ).map((r) => (
+                  <button
+                    key={r}
+                    disabled={busy}
+                    onClick={() =>
+                      r === "did_differently"
+                        ? setPicking(d.date)
+                        : send(d.date, r)
+                    }
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-border text-muted hover:text-text hover:bg-[var(--bg-assistant)] transition-colors disabled:opacity-50"
+                  >
+                    {t(r)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── CardSkeleton ──────────────────────────────────────────────────────────────
 
 function CardSkeleton({ rows = 3 }: { rows?: number }) {
@@ -899,6 +1020,9 @@ export default function DashboardPage() {
               </p>
             )}
           </div>
+
+          {/* Missed sessions prompt */}
+          <MissedSessions />
 
           {/* Sport Progress Card */}
           {progressData?.sportProgress &&

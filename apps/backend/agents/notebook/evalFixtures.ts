@@ -81,6 +81,13 @@ export const FIXTURES: Fixture[] = [
     gold: { ops: [{ op: "add", item: { kind: "intent", summary: "Easy 45 min Z2 ride", startsOn: "2026-12-02", endsOn: "2026-12-02", effects: [{ type: "planned_session", sport: "bike", durationMin: 45, intensity: "easy" }] } }] },
   },
   {
+    name: "schedules an FTP test",
+    timeZone: BER, now: T,
+    messages: [u("I'll do my FTP test on Saturday, it's the recovery week.")],
+    expect: { adds: [{ kindIn: ["intent"], tagsInclude: ["ftp_test"], effectTypes: ["planned_session"], startsOn: "2026-12-05", endsOn: "2026-12-05" }] },
+    gold: { ops: [{ op: "add", item: { kind: "intent", summary: "FTP test", startsOn: "2026-12-05", endsOn: "2026-12-05", sport: "bike", tags: ["ftp_test"], effects: [{ type: "planned_session", sport: "bike", durationMin: 60, intensity: "hard" }] } }] },
+  },
+  {
     name: "holiday window with a duration cap",
     timeZone: BER, now: T,
     messages: [u("I'm on holiday in Mallorca from Dec 12 to Dec 19, I'll have a bike but only short rides, an hour at most.")],

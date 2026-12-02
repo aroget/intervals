@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { loadProfile, loadActivities, loadGoalMilestones } from "../../db/loaders.js";
+import { todayFor } from "../../utils/dates.js";
 import { evaluateGoalHealth } from "../../data/processors/goalHealth.js";
 
 const goals = new Hono();
@@ -15,7 +16,7 @@ goals.get("/:athleteId", async (c) => {
       loadGoalMilestones(athleteId, { excludeStatus: "superseded" }),
     ]);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayFor(profile.timezone ?? "UTC", new Date());
     const { progress, issues } = evaluateGoalHealth(
       profile,
       milestones,
