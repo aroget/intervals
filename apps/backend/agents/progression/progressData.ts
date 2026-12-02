@@ -37,7 +37,7 @@ const errClass = (e: unknown) => (e instanceof Error ? e.name : "error");
 const isBike = (sport: string | null | undefined) => /ride|bike|cycl/i.test(sport ?? "");
 const toFraction = (v: number | null) => (v === null || v === undefined ? null : v > 3 ? v / 100 : v);
 
-interface ActRow {
+export interface ActRow {
   id: string;
   activity_date: string;
   sport: string | null;
@@ -50,7 +50,7 @@ interface ActRow {
   session_rpe: number | null;
 }
 
-type Effort = { minutes: number; watts: number; seconds: number };
+export type Effort = { minutes: number; watts: number; seconds: number };
 type RxWithSystem = AdherenceRx & { energySystem: string | null };
 
 export interface ProgressInputs {
@@ -111,7 +111,7 @@ async function loadEfforts(activityIds: string[]): Promise<Map<string, Effort[]>
   return out;
 }
 
-interface AdherenceBundle {
+export interface AdherenceBundle {
   profileFtp: number | null;
   results: DayResult[];
   recentReasons: { tired: number; busy: number; sick: number };
@@ -123,12 +123,13 @@ interface AdherenceBundle {
   cycleStartDate: string | null;
 }
 
-async function computeAdherence(athleteId: string, asOf: string): Promise<AdherenceBundle> {
+async function computeAdherence(athleteId: string, opts: { asOf: string; from?: string }): Promise<AdherenceBundle> {
+  const { asOf } = opts;
   const bundle: AdherenceBundle = {
     profileFtp: null, results: [], recentReasons: { ...EMPTY_REASONS }, items: [], actById: new Map(), efforts: new Map(), rxByKey: new Map(),
     profileLoaded: false, cycleStartDate: null,
   };
-  const from = addDays(asOf, -WINDOW_DAYS);
+  const from = opts.from ?? addDays(asOf, -WINDOW_DAYS);
 
   try {
     const profile = await loadProfile(athleteId);
@@ -212,7 +213,13 @@ async function computeAdherence(athleteId: string, asOf: string): Promise<Adhere
 
 /** Lighter loader for callers that only need the per-day adherence results (no FTP, gap or ladder). */
 export async function loadAdherenceResults(athleteId: string, asOf: string): Promise<DayResult[]> {
-  return (await memoised(`adh|${athleteId}|${asOf}`, () => computeAdherence(athleteId, asOf))).results;
+  return (await loadAdherenceBundle(athleteId, { asOf })).results;
+}
+
+/** The full adherence bundle for an explicit window (`from` defaults to asOf - 90 days). Memoised per (athlete, asOf, from). */
+export function loadAdherenceBundle(athleteId: string, opts: { asOf: string; from?: string }): Promise<AdherenceBundle> {
+  const from = opts.from ?? addDays(opts.asOf, -WINDOW_DAYS);
+  return memoised(`adh|${athleteId}|${opts.asOf}|${from}`, () => computeAdherence(athleteId, { asOf: opts.asOf, from }));
 }
 
 /** FTP evidence: Intervals' rolling eFTP of recent bike activities (a JSON-path field, not the whole raw_data) and their hard efforts. */
@@ -257,7 +264,7 @@ export async function loadProgressInputs(athleteId: string, asOf: string, opts: 
   }
   const ftp = profile.ftp ?? null;
   const needBundle = want("adherence") || want("ladder");
-  const bundle = needBundle ? await memoised(`adh|${athleteId}|${asOf}`, () => computeAdherence(athleteId, asOf)) : null;
+  const bundle = needBundle ? await loadAdherenceBundle(athleteId, { asOf }) : null;
   if (bundle && want("adherence")) {
     out.results = bundle.results;
     out.recentReasons = bundle.recentReasons;
