@@ -4,7 +4,7 @@ import { loadPrescribedWorkouts, loadProfile } from "../../db/loaders.js";
 import { addDays, todayFor } from "../../utils/dates.js";
 import { findConflicts, type Conflict } from "../notebook/conflicts.js";
 import { refFor } from "../notebook/render.js";
-import { applyNotebookOps, loadEffectThresholds, loadNotebook } from "../notebook/store.js";
+import { applyNotebookOps, loadEffectThresholds, loadNotebook, loadPlanningNotebook } from "../notebook/store.js";
 import { toNotebookOps, type ToolOpInput } from "../notebook/toolOps.js";
 import type { AgentTool } from "../llm/types.js";
 
@@ -70,11 +70,11 @@ export function makeRecordAthleteFact(ctx: RecordAthleteFactContext): AgentTool<
       if (result.applied.length) {
         const profile = await loadProfile(athleteId);
         const today = todayFor(profile.timezone ?? "UTC", new Date());
-        const [after, prescribed, th] = await Promise.all([
-          loadNotebook(athleteId),
+        const [prescribed, th] = await Promise.all([
           loadPrescribedWorkouts(athleteId, { from: today, to: addDays(today, 14) }),
           loadEffectThresholds(athleteId),
         ]);
+        const after = await loadPlanningNotebook(athleteId, today, th);
         conflicts = findConflicts(
           after,
           prescribed.map((p) => ({ workoutDate: p.workoutDate, sport: p.sport, durationMin: p.durationMin, intensity: p.intensity })),

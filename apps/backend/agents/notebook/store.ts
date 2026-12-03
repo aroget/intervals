@@ -5,11 +5,16 @@ import { loadProfile } from "../../db/loaders.js";
 import { getThreshold, loadAthleteSettings } from "../../settings/loadSettings.js";
 import { thresholdValue } from "../../settings/thresholds.js";
 import { todayFor } from "../../utils/dates.js";
-import type { EffectThresholds } from "./effects.js";
+import { rampLoadSince, type EffectThresholds } from "./effects.js";
 import { classifyWriteError } from "./writeErrors.js";
 import { fromNotebookRow, toNotebookPatchRow, toNotebookRow } from "./mapper.js";
 import { expiredItemIds, planNotebookOps, type Actor, type RejectedOp } from "./ops.js";
 import type { NotebookItem } from "./types.js";
+
+/** Items that can shape a plan for `date`: active ones plus those resolved/expired recently enough to drive the illness return ramp. */
+export async function loadPlanningNotebook(athleteId: string, date: string, th: EffectThresholds): Promise<NotebookItem[]> {
+  return loadNotebook(athleteId, { includeInactiveSince: rampLoadSince(date, th) });
+}
 
 export async function loadNotebook(athleteId: string, opts: { includeInactiveSince?: string } = {}): Promise<NotebookItem[]> {
   if (opts.includeInactiveSince !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(opts.includeInactiveSince)) {

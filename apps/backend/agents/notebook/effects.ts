@@ -43,6 +43,11 @@ function endedOn(i: NotebookItem): string | null {
   return i.endsOn;
 }
 
+/** First date whose resolved/expired items can still shape `date` (the illness return ramp); +1 day absorbs UTC timestamps vs local dates. */
+export function rampLoadSince(date: string, th: Pick<EffectThresholds, "illnessReturnDays">): string {
+  return addDays(date, -(Math.max(0, Math.ceil(th.illnessReturnDays)) + 1));
+}
+
 export function resolveDayEffects(items: NotebookItem[], date: string, th: EffectThresholds): DayEffects {
   const out: DayEffects = {
     unavailable: false, maxDurationMin: null, durationFractionCap: null, noIntensity: [], sportRestrictions: {},
