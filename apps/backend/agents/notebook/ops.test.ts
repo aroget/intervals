@@ -321,3 +321,39 @@ describe("A5 evidence strictness in the planner", () => {
       expect(isLoosening(k, p), JSON.stringify(p)).toBe(false);
   });
 });
+
+describe("A5 fix round 1", () => {
+  const mk = (summary: string) => ({ summary, tags: [] as string[], sport: null, subtype: "pain" as const });
+  it("ambiguous and extra generic words", () => {
+    const no = (s: string, q: string) => expect(evidenceTiedToItem(q, mk(s)), `${s} <- ${q}`).toBe(false);
+    const yes = (s: string, q: string) => expect(evidenceTiedToItem(q, mk(s)), `${s} <- ${q}`).toBe(true);
+    no("Lower back pain", "glad to be back on the bike");
+    yes("Lower back pain", "my lower back feels fine now");
+    no("Head cold", "it is cold outside so indoor ride");
+    yes("Head cold", "my cold is gone");
+    no("Knee pain after long run", "felt great after the ride");
+    no("Mild knee pain", "a mild headache only");
+    no("Knee pain since monday", "since monday all good");
+    no("Calf muscle strain", "the muscle feels fine");
+  });
+  it("tags do not widen strict identity", () => {
+    const knee = item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, sport: "run", startsOn: "2026-11-29", endsOn: null });
+    const msgs = { ...ctx, athleteMessages: ["my shoulder pain is worse", "my shoulder is fine now"] };
+    const r1 = planNotebookOps([knee], [{ op: "update", id: ID1, patch: { tags: ["shoulder"], evidence: "my shoulder pain is worse" } }], msgs);
+    expect(r1.rejected).toEqual([]);
+    const tagged = { ...knee, tags: ["shoulder"] };
+    expect(planNotebookOps([tagged], [{ op: "resolve", id: ID1, evidence: "my shoulder is fine now" }], msgs).rejected[0]?.reason).toBe("evidence_required");
+  });
+  it("loosening evidence must be a short single clause", () => {
+    const knee = item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, sport: "run", startsOn: "2026-11-29", endsOn: null });
+    const long = "shoulder is fine, the knee still hurts a lot";
+    expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: long }], { ...ctx, athleteMessages: [long] }).rejected[0]?.reason).toBe("evidence_required");
+    const ok = "my knee feels fine now";
+    expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: ok }], { ...ctx, athleteMessages: [ok] }).rejected).toEqual([]);
+  });
+  it("isLoosening ignores key order in effects", () => {
+    const k = item({ kind: "health", effects: [{ type: "no_intensity", levels: ["moderate", "hard"] }] });
+    const reordered = [{ levels: ["hard", "moderate"], type: "no_intensity" }] as never;
+    expect(isLoosening(k, { effects: reordered })).toBe(false);
+  });
+});

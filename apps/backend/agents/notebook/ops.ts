@@ -76,6 +76,14 @@ const GENERIC = new Set(
     "schmerz schmerzen weh krank verletzt verletzung gesund besser schlechter gut wieder links rechts laufen lauf radfahren rad schwimmen")
     .split(" "),
 );
+const GENERIC_MORE = new Set(
+  ("after before since during still when while lower upper long short easy hard moderate tempo interval intervals mild slight slightly minor severe bit little really muscle tendon issue issues problem niggle strain tight stiff " +
+    "monday tuesday wednesday thursday friday saturday sunday montag dienstag mittwoch donnerstag freitag samstag sonntag nach seit noch leicht etwas muskel sehnen").split(" "),
+);
+for (const w of GENERIC_MORE) GENERIC.add(w);
+// Ambiguous words ("back on the bike", "cold outside") only count when the quote also states a condition.
+const AMBIGUOUS = new Set(["back", "cold", "head", "hot"]);
+const STATE_RE = /\b(pain\w*|hurt\w*|ache\w*|sore\w*|fine|better|healed|cured|gone|recovered|no longer)\b|nicht mehr/i;
 const identityWords = (s: string) => new Set([...contentWords(s)].filter((w) => !GENERIC.has(w)));
 
 /**
@@ -89,13 +97,17 @@ export function evidenceTiedToItem(
 ): boolean {
   if (!evidence) return false;
   const words = opts.strict === false ? contentWords : identityWords;
-  const have = words([item.summary, item.tags.join(" "), item.sport ?? "", item.subtype ?? ""].join(" "));
+  // strict: tags are excluded so an LLM cannot widen the identity set by adding a tag first
+  const have = words(opts.strict === false ? [item.summary, item.tags.join(" "), item.sport ?? "", item.subtype ?? ""].join(" ") : [item.summary, item.sport ?? "", item.subtype ?? ""].join(" "));
   if (have.size === 0) return false; // nothing specific to tie a quote to: only the athlete (notebook page) can relax it
-  for (const w of words(evidence)) if (have.has(w)) return true;
+  const stateOk = STATE_RE.test(evidence);
+  for (const w of words(evidence)) if (have.has(w) && (opts.strict === false || !AMBIGUOUS.has(w) || stateOk)) return true;
   return false;
 }
 
-const effKey = (e: unknown) => JSON.stringify(e);
+const canon = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(canon).map((x) => JSON.stringify(x)).sort() : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)])) : v;
+const effKey = (e: unknown) => JSON.stringify(canon(e));
 /** Does this patch relax the item in any way? (Anything not provably tightening counts as loosening.) */
 export function isLoosening(original: NotebookItem, patch: NotebookItemPatch): boolean {
   if (patch.severity !== undefined && (patch.severity ?? 0) < (original.severity ?? 0)) return true;
@@ -113,7 +125,13 @@ export function isLoosening(original: NotebookItem, patch: NotebookItemPatch): b
 
 /** A quote that really is in an athlete message AND is about the item (strict identity-word tie unless the patch only tightens). */
 const evidenceOk = (evidence: string | null | undefined, messages: string[], item: NotebookItem, strict = true) =>
-  evidenceQuoted(evidence, messages) && evidenceTiedToItem(evidence, item, { strict });
+  evidenceQuoted(evidence, messages) && (!strict || evidenceShortClause(evidence)) && evidenceTiedToItem(evidence, item, { strict });
+
+/** Loosening evidence: at most 15 words and a single clause, so one clause cannot vouch for an unrelated one. */
+function evidenceShortClause(evidence: string | null | undefined): boolean {
+  const t = (evidence ?? "").trim().replace(/[.,;:!?\s]+$/, "");
+  return t.split(/\s+/).filter(Boolean).length <= 15 && !/[,;.!?\n]/.test(t);
+}
 
 const RESTRICTIVE_EFFECTS = new Set(["unavailable", "max_duration", "no_intensity", "avoid_sport"]);
 
