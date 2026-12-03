@@ -48,3 +48,13 @@ describe("workMinutesAchieved", () => {
     expect(workMinutesAchieved([{ label: "Z2", durationMin: 60, intensityPct: 65 }], [eff(4, 263)], 241)).toBeNull();
   });
 });
+
+describe("matchSession: unknown intensity", () => {
+  const rx = (intensity: string): RxForMatch => ({ sport: "run", intensity, durationMin: 60, sessionType: intensity === "easy" ? "endurance" : "key", phases: [] });
+  const act: ActForMatch = { sport: "Run", durationSecs: 3600, tss: null, intensityFactor: null, efforts: [] };
+  it.each([["hard", "probable"], ["moderate", "probable"], ["easy", "match"]])("%s prescription without IF → %s", (i, v) => {
+    expect(matchSession(rx(i), act, null).verdict).toBe(v);
+  });
+  it("a known hard IF can still match", () => expect(matchSession(rx("hard"), { ...act, intensityFactor: 0.9 }, null).verdict).toBe("match"));
+  it("flags unknown intensity", () => expect(matchSession(rx("hard"), act, null).intensityUnknown).toBe(true));
+});

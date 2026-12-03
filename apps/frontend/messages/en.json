@@ -26,6 +26,7 @@
       "planned_rest": "Planned rest",
       "did_differently": "I did something else",
       "other": "Other",
+      "unverified": "An activity was found, but it could not be confirmed as this session. Which was it?",
       "pick": "Which activity was it?",
       "saved": "Thanks, noted.",
       "error": "That didn't work. Please try again."

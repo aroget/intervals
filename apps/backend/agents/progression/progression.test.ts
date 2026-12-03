@@ -94,3 +94,9 @@ describe("computeLadder", () => {
     expect(e.state).toBe("hold");
   });
 });
+
+describe("computeLadder: unverified", () => {
+  it("ignores unverified key sessions (no evidence, not a miss)", () => {
+    expect(computeLadder([s(), s({ state: "unverified", workMinActual: null }), s({ state: "unverified", workMinActual: null })], opts)[0]).toMatchObject({ state: "advance" });
+  });
+});

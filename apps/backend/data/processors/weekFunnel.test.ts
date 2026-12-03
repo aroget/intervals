@@ -44,3 +44,10 @@ describe("weekFunnel", () => {
     expect(f.keyDone).toBe(1);
   });
 });
+
+describe("weekFunnel: unverified", () => {
+  it("excludes unverified days from the denominator and from misses", () => {
+    const f = weekFunnel([{ date: "d1", state: "unverified", committed: true, key: true }, { date: "d2", state: "done_paired", committed: true, key: true }]);
+    expect(f).toMatchObject({ unverified: 1, committed: 1, commitRate: 1, missedCommitted: 0, doneGivenCommit: 1, keyDone: 1 });
+  });
+});

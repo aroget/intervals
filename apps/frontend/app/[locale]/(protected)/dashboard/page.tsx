@@ -263,6 +263,7 @@ interface MissedDay {
   sport: string;
   intensity: string;
   durationMin: number | null;
+  unverified?: boolean;
   candidates: { id: string; name: string; durationMin: number; sport: string }[];
 }
 
@@ -334,6 +335,9 @@ function MissedSessions() {
             <div className="text-sm font-medium text-text">
               {label} — {detail}
             </div>
+            {d.unverified && (
+              <p className="text-xs text-muted">{t("unverified")}</p>
+            )}
             {picking === d.date ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted">{t("pick")}</p>

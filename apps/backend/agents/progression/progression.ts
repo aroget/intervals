@@ -45,7 +45,7 @@ const median = (v: number[]) => {
 
 export function computeLadder(sessions: KeySession[], opts: { interrupted: boolean; ftpDiverged: boolean; asOf?: string }): LadderEntry[] {
   const bySystem = new Map<string, KeySession[]>();
-  for (const k of sessions) if (k.state !== "excused" && k.state !== "pending") bySystem.set(k.energySystem, [...(bySystem.get(k.energySystem) ?? []), k]);
+  for (const k of sessions) if (k.state !== "excused" && k.state !== "pending" && k.state !== "unverified") bySystem.set(k.energySystem, [...(bySystem.get(k.energySystem) ?? []), k]);
   const out: LadderEntry[] = [];
   for (const [system, list] of bySystem) {
     const prescribed = list.map((k) => k.workMinPrescribed).filter((m): m is number => m !== null && m > 0);

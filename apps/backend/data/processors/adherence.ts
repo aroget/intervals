@@ -4,7 +4,7 @@ import { eventNameFor } from "../intervals/commit.js";
 import { addDays } from "../../utils/dates.js";
 import { matchSession, type ActForMatch, type RxForMatch } from "./sessionMatch.js";
 
-export type DayState = "done_manual" | "done_paired" | "done_named" | "done_estimated" | "excused" | "missed" | "pending";
+export type DayState = "done_manual" | "done_paired" | "done_named" | "done_estimated" | "excused" | "missed" | "pending" | "unverified";
 export type Reason = "tired" | "busy" | "sick" | "planned_rest" | "did_differently" | "other";
 export const EXCUSING_REASONS: Reason[] = ["busy", "planned_rest", "sick"];
 
@@ -61,17 +61,21 @@ export function classifyDay(
   const named = actsOnDate.find((a) => norm(a.name).includes(want));
   if (named) return done("done_named", named, "high");
 
-  let best: { a: AdherenceAct; verdict: "match" | "probable"; score: number } | null = null;
+  let best: { a: AdherenceAct; verdict: "match" | "probable"; score: number; intensityUnknown: boolean } | null = null;
   for (const a of actsOnDate) {
     const m = matchSession({ sport: rx.sport, intensity: rx.intensity, durationMin: rx.durationMin, sessionType: rx.sessionType, phases: rx.phases }, a, ctx.ftp);
-    if (m.verdict !== "unlikely" && (!best || m.score > best.score)) best = { a, verdict: m.verdict, score: m.score };
+    if (m.verdict !== "unlikely" && (!best || m.score > best.score)) best = { a, verdict: m.verdict, score: m.score, intensityUnknown: m.intensityUnknown };
   }
-  if (best) return done("done_estimated", best.a, best.verdict === "match" ? "high" : "probable");
+  const demanding = rx.intensity === "hard" || rx.intensity === "moderate" || rx.sessionType === "key";
+  if (best && !(best.intensityUnknown && demanding)) return done("done_estimated", best.a, best.verdict === "match" ? "high" : "probable");
+  // A demanding session matched on duration alone is not "done": ask the athlete (unless they already answered).
+  const unverified = best && best.intensityUnknown && demanding ? best.a : null;
 
   if (ctx.excusedByNotebook || (ctx.reason && EXCUSING_REASONS.includes(ctx.reason.reason))) {
     return { ...base, state: "excused", reason: ctx.reason?.reason ?? null, activityId: null, actualMin: null, confidence: null };
   }
   if (rx.date >= ctx.today) return { ...base, state: "pending", reason: null, activityId: null, actualMin: null, confidence: null };
+  if (unverified && !ctx.reason) return { ...base, state: "unverified", reason: null, activityId: unverified.id, actualMin: minutes(unverified), confidence: null };
   return { ...base, state: "missed", reason: ctx.reason?.reason ?? null, activityId: null, actualMin: null, confidence: null };
 }
 
@@ -80,13 +84,14 @@ export function adherenceRates(results: DayResult[]) {
   const excused = results.filter((r) => r.state === "excused").length;
   const missed = results.filter((r) => r.state === "missed").length;
   const pending = results.filter((r) => r.state === "pending").length;
+  const unverified = results.filter((r) => r.state === "unverified").length;
   const due = done + missed;
-  return { prescribed: results.length, done, adherence: due ? done / due : null, excused, missed, estimated: results.filter((r) => r.state === "done_estimated").length, pending };
+  return { prescribed: results.length, done, adherence: due ? done / due : null, excused, missed, estimated: results.filter((r) => r.state === "done_estimated").length, pending, unverified };
 }
 
 export function unresolvedDays(results: DayResult[], today: string, days: number): DayResult[] {
   const from = addDays(today, -days);
-  return results.filter((r) => r.state === "missed" && r.reason === null && r.date >= from && r.date < today).sort((a, b) => b.date.localeCompare(a.date));
+  return results.filter((r) => (r.state === "missed" || r.state === "unverified") && r.reason === null && r.date >= from && r.date < today).sort((a, b) => b.date.localeCompare(a.date));
 }
 
 const weekdayOf = (d: string) => ((new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7) + 1; // 1=Mon..7=Sun
@@ -95,7 +100,7 @@ const median = (s: number[]) => (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.len
 
 export function commitProfile(results: DayResult[]) {
   const byDay = new Map<number, DayResult[]>();
-  for (const r of results) if (r.state !== "pending" && r.state !== "excused") byDay.set(weekdayOf(r.date), [...(byDay.get(weekdayOf(r.date)) ?? []), r]);
+  for (const r of results) if (r.state !== "pending" && r.state !== "excused" && r.state !== "unverified") byDay.set(weekdayOf(r.date), [...(byDay.get(weekdayOf(r.date)) ?? []), r]);
   return [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([weekday, list]) => {
     const doneList = list.filter((r) => DONE.includes(r.state));
     const mins = doneList.map((r) => r.actualMin).filter((m): m is number => m !== null).sort((a, b) => a - b);

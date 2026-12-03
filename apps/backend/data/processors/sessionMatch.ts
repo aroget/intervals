@@ -22,6 +22,8 @@ export interface MatchResult {
   score: number;
   verdict: "match" | "probable" | "unlikely";
   reasons: string[];
+  /** No IF and no structure score: intensity could not be checked. */
+  intensityUnknown: boolean;
 }
 
 export const MATCH_THRESHOLD = 0.75;
@@ -67,7 +69,7 @@ function structureScore(rx: RxForMatch, act: ActForMatch, ftp: number | null): n
 }
 
 export function matchSession(rx: RxForMatch, act: ActForMatch, ftp: number | null): MatchResult {
-  if (family(rx.sport) !== family(act.sport)) return { score: 0, verdict: "unlikely", reasons: ["a different sport"] };
+  if (family(rx.sport) !== family(act.sport)) return { score: 0, verdict: "unlikely", reasons: ["a different sport"], intensityUnknown: false };
   const parts: { w: number; s: number; why: string }[] = [
     { w: 0.4, s: durationScore(act.durationSecs / 60, rx.durationMin), why: "duration" },
     { w: 0.3, s: intensityScore(act.intensityFactor, rx.intensity), why: "intensity" },
@@ -76,6 +78,11 @@ export function matchSession(rx: RxForMatch, act: ActForMatch, ftp: number | nul
   if (structure !== null) parts.push({ w: 0.3, s: structure, why: "interval structure" });
   const total = parts.reduce((a, p) => a + p.w, 0);
   const score = parts.reduce((a, p) => a + p.w * p.s, 0) / total;
-  const verdict = score >= MATCH_THRESHOLD ? "match" : score >= PROBABLE_THRESHOLD ? "probable" : "unlikely";
-  return { score: Math.round(score * 100) / 100, verdict, reasons: parts.map((p) => `${p.why} ${Math.round(p.s * 100)}%`) };
+  let verdict: MatchResult["verdict"] = score >= MATCH_THRESHOLD ? "match" : score >= PROBABLE_THRESHOLD ? "probable" : "unlikely";
+  // Duration alone must not confirm a demanding session: without IF and without interval structure, cap at "probable".
+  const intensityUnknown = act.intensityFactor === null && structure === null;
+  if (verdict === "match" && intensityUnknown && (rx.intensity === "hard" || rx.intensity === "moderate")) verdict = "probable";
+  const reasons = parts.map((p) => `${p.why} ${Math.round(p.s * 100)}%`);
+  if (intensityUnknown) reasons.push("intensity unknown");
+  return { score: Math.round(score * 100) / 100, verdict, reasons, intensityUnknown };
 }

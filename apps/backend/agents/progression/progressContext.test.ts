@@ -34,7 +34,7 @@ describe("renderProgressContext", () => {
   it("renders adherence, the weekday pattern and tiredness signals", () => {
     const out = renderProgressContext({
       ...none,
-      adherence: { prescribed: 20, done: 12, adherence: 0.6, excused: 2, missed: 6, estimated: 3, pending: 0 },
+      adherence: { prescribed: 20, done: 12, adherence: 0.6, excused: 2, missed: 6, estimated: 3, pending: 0, unverified: 0 },
       profile: [{ weekday: 3, prescribed: 4, done: 1, rate: 0.25, medianMin: 50, p80Min: 60 }, { weekday: 6, prescribed: 4, done: 4, rate: 1, medianMin: 150, p80Min: 170 }],
       recentReasons: { tired: 3, busy: 0, sick: 0 },
       weekday: 3,

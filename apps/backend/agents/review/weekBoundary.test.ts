@@ -12,7 +12,7 @@ const th: ReviewThresholds = {
 };
 const st = { flag: null, weekN: 7, baselineN: 30 };
 const input = (stressors: WeekReviewInput["stressors"] = []): WeekReviewInput => ({
-  funnel: { prescribed: 7, excused: 0, pending: 0, committed: 3, commitRate: 3 / 7, doneCommitted: 3, missedCommitted: 0, doneGivenCommit: 1, doneUncommitted: 3, keyPrescribed: 2, keyDone: 2 },
+  funnel: { prescribed: 7, excused: 0, pending: 0, unverified: 0, committed: 3, commitRate: 3 / 7, doneCommitted: 3, missedCommitted: 0, doneGivenCommit: 1, doneUncommitted: 3, keyPrescribed: 2, keyDone: 2 },
   hrv: st, sleep: st, load: { weekTss: null, priorTss: [], suggestedTss: null },
   rpe: { easyHighCount: 0, easyRatedSessions: 0 }, shortfalls: { evaluated: 0, count: 0 }, stressors,
 });

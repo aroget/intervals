@@ -66,6 +66,7 @@ adherence.get("/:athleteId/unresolved", async (c) => {
         sport: d.sport,
         intensity: d.intensity,
         durationMin: rxMin.get(d.date) ?? null,
+        unverified: d.state === "unverified",
         candidates: (byDate.get(d.date) ?? []).map((a) => ({
           id: a.id,
           name: a.name ?? "",

@@ -49,7 +49,7 @@ const res = (o: Partial<DayResult>): DayResult => ({ date: "2026-12-01", state: 
 describe("adherenceRates", () => {
   it("counts done states as done, excludes excused and pending from the denominator", () => {
     const r = adherenceRates([res({ state: "done_paired" }), res({ state: "done_estimated" }), res({ state: "missed" }), res({ state: "excused" }), res({ state: "pending" })]);
-    expect(r).toEqual({ prescribed: 5, done: 2, adherence: 2 / 3, excused: 1, missed: 1, estimated: 1, pending: 1 });
+    expect(r).toEqual({ prescribed: 5, done: 2, adherence: 2 / 3, excused: 1, missed: 1, estimated: 1, pending: 1, unverified: 0 });
   });
   it("is null when nothing is due", () => {
     expect(adherenceRates([res({ state: "pending" })]).adherence).toBeNull();
@@ -86,5 +86,26 @@ describe("tapDays", () => {
     const missed = { date: "2026-11-30", state: "missed", reason: null, activityId: null, actualMin: null, confidence: null, sessionType: "key", sport: "bike", intensity: "hard" } as DayResult;
     expect(tapDays({ results: [missed], incomplete: [] }, "2026-12-02", 14, 3)).toHaveLength(1);
     expect(tapDays({ results: [missed], incomplete: ["day_reasons"] }, "2026-12-02", 14, 3)).toEqual([]);
+  });
+});
+
+describe("unverified: a demanding session matched by duration only", () => {
+  const urx = (o: Partial<AdherenceRx> = {}): AdherenceRx => ({ date: "2026-11-30", sport: "run", intensity: "hard", durationMin: 60, sessionType: "key", phases: [], providerEventId: null, committed: false, ...o });
+  const uact: AdherenceAct = { id: "a1", name: "Morning Run", pairedEventId: null, sport: "Run", durationSecs: 3600, tss: null, intensityFactor: null, efforts: [] };
+  const uctx = { today: "2026-12-02", ftp: null, excusedByNotebook: false, reason: null };
+  it("is unverified (not done), keeps the activity, and is offered for the tap", () => {
+    const r = classifyDay(urx(), [uact], uctx);
+    expect(r).toMatchObject({ state: "unverified", activityId: "a1" });
+    expect(unresolvedDays([r], "2026-12-02", 14)).toHaveLength(1);
+    expect(adherenceRates([r])).toMatchObject({ done: 0, missed: 0, adherence: null, unverified: 1 });
+    expect(commitProfile([r])).toEqual([]);
+  });
+  it("easy sessions and known IF stay done; a reason or a future date resolve it as before", () => {
+    expect(classifyDay(urx({ intensity: "easy", sessionType: "endurance" }), [uact], uctx).state).toBe("done_estimated");
+    expect(classifyDay(urx(), [{ ...uact, intensityFactor: 0.9 }], uctx).state).toBe("done_estimated");
+    expect(classifyDay(urx(), [uact], { ...uctx, reason: { reason: "tired", activityId: null } }).state).toBe("missed");
+    expect(classifyDay(urx(), [uact], { ...uctx, reason: { reason: "busy", activityId: null } }).state).toBe("excused");
+    expect(classifyDay(urx(), [uact], { ...uctx, reason: { reason: "did_differently", activityId: "a1" } }).state).toBe("done_manual");
+    expect(classifyDay(urx({ date: "2026-12-02" }), [uact], uctx).state).toBe("pending");
   });
 });
