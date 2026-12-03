@@ -4,16 +4,32 @@
 import { prescriptionDeps, reconcileDeps } from "../prescriptions/prescriptionDeps.js";
 import { savePrescription } from "../prescriptions/save.js";
 import { reconcileCommitted } from "../prescriptions/reconcile.js";
+import { db } from "../../db/client.js";
 import { planStopReplacement, STOP_REASON } from "./stopRx.js";
 import type { StopReplace } from "./stopNotice.js";
 
 const RECONCILE_WAIT_MS = 5_000;
 
+/** A stop must fail towards safety: on a lookup error treat the day as not done (and replace). */
+async function hasActivityOn(athleteId: string, today: string): Promise<boolean> {
+  try {
+    const { count, error } = await db.from("activities").select("id", { count: "exact", head: true }).eq("athlete_id", athleteId).eq("activity_date", today);
+    if (error) throw new Error("lookup");
+    return (count ?? 0) > 0;
+  } catch (e) {
+    console.warn("[chat] stop done-today lookup failed:", e instanceof Error ? e.name : "error");
+    return false;
+  }
+}
+
 export async function replaceTodayForStop(athleteId: string, today: string): Promise<StopReplace> {
   try {
     const deps = prescriptionDeps();
-    const content = planStopReplacement(await deps.loadRow(athleteId, today), new Date().toISOString());
-    if (!content) return "none";
+    const row = await deps.loadRow(athleteId, today);
+    if (!row || row.intensity === null || row.intensity === "rest") return "none";
+    const doneToday = await hasActivityOn(athleteId, today);
+    const content = planStopReplacement(row, new Date().toISOString(), doneToday);
+    if (!content) return doneToday ? "done_already" : "none";
     const saved = await savePrescription(deps, athleteId, today, content, { intent: "safety", source: "safety_stop", adaptedReason: STOP_REASON });
     if (saved.result === "skipped") return "failed";
     if (!saved.syncPending) return "replaced";

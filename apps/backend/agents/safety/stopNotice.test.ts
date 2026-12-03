@@ -20,6 +20,8 @@ describe("stopNotice", () => {
     expect(stopNotice(ok, "replaced")).not.toMatch(/no training|stays rest/i);
     expect(stopNotice(ok, "replaced_sync_pending")).toMatch(/Intervals calendar will update/);
     expect(stopNotice(ok, "failed")).toMatch(/could not change today's workout/);
+    expect(stopNotice(ok, "done_already")).toMatch(/already done, so I did not change it/);
+    expect(stopNotice(ok, "done_already")).not.toMatch(/now rest/);
     expect(stopNotice(ok, "none")).toBe(SYMPTOM_NOTICE);
     expect(stopNotice(null, "replaced")).toMatch(/I could not record a pause/);
   });

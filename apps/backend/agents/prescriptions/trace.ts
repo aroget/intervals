@@ -65,6 +65,8 @@ export function explainTrace(t: DecisionTrace): string[] {
   } else if (t.outcome === "kept") {
     const why = t.lock === "both" ? "it is already pushed to Intervals and confirmed in chat" : t.lock === "confirmed" ? "it is confirmed in chat" : "it is already pushed to Intervals";
     out.push(`Kept your workout as it was: ${why} and today's readiness does not require a change.`);
+  } else if (t.source === "safety_stop") {
+    out.push(SOURCE_TEXT.safety_stop);
   } else if (t.intent === "safety" && t.adaptedReason) {
     out.push(`Replaced for safety: ${t.adaptedReason}.`);
   } else if (SOURCE_TEXT[t.source]) {

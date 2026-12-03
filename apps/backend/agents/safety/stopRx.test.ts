@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { explainTrace, type DecisionTrace } from "../prescriptions/trace.js";
 import { planStopReplacement, STOP_REASON } from "./stopRx.js";
 import { planDailyWrite, type ExistingRx } from "../prescriptions/decide.js";
 import { constraintsFromReadiness, violations } from "../prescriptions/constraints.js";
@@ -11,9 +12,18 @@ describe("planStopReplacement", () => {
     for (const r of [row(), row({ intensity: "easy" }), row({ committedAt: "2026-12-02T06:00:00Z", providerEventId: "e1" })]) {
       const c = planStopReplacement(r, "2026-12-02T12:00:00Z")!;
       expect(c).toMatchObject({ sport: "rest", intensity: "rest", durationMin: 0, structure: "" });
-      expect(c.decisionTrace).toMatchObject({ source: "safety_stop", intent: "safety", adaptedReason: STOP_REASON, redFlag: "hard" });
+      expect(c.decisionTrace).toMatchObject({ source: "safety_stop", intent: "safety", adaptedReason: STOP_REASON, redFlag: "none" });
     }
     expect(planStopReplacement(row({ committedAt: "x", providerEventId: "e1" }), "t")!.decisionTrace).toMatchObject({ lock: "pushed" });
+  });
+  it("does not rewrite today when the session was already done", () => {
+    expect(planStopReplacement(row(), "t", true)).toBeNull();
+  });
+  it("explains the trace without claiming recovery markers", () => {
+    const c = planStopReplacement(row(), "2026-12-02T12:00:00Z")!;
+    const text = explainTrace(c.decisionTrace as DecisionTrace).join(" ");
+    expect(text).toMatch(/symptom/);
+    expect(text).not.toMatch(/recovery markers/i);
   });
   it("does nothing without a row or when today is already rest", () => {
     expect(planStopReplacement(null, "t")).toBeNull();
