@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { adherenceMemoKey, effectiveToday, forAdherence, ladderWorkMinutes, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
+import { adherenceMemoKey, effectiveToday, forAdherence, ladderWorkMinutes, MIN_ADHERENCE_EFFORT_SEC, MIN_LADDER_EFFORT_SEC, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
 import type { NotebookItem } from "../notebook/types.js";
 
 const item = (o: Partial<NotebookItem>) => ({ subtype: "illness", status: "active", startsOn: null, endsOn: null, createdAt: "2027-01-01T08:00:00Z", resolvedAt: null, severity: null, trend: null, effects: [], ...o }) as NotebookItem;
@@ -80,5 +80,18 @@ describe("B3 short reps", () => {
     expect(ladderWorkMinutes(phases, [], 250)).toBeNull();
     expect(ladderWorkMinutes(phases, [{ minutes: 1, watts: 300 }], null)).toBeNull();
     expect(ladderWorkMinutes(phases, Array.from({ length: 6 }, () => ({ minutes: 1, watts: 300 })), 250)).toBe(6);
+  });
+  it("boundaries: 119 s excluded and 120 s kept for adherence; 20 s rep counts for the ladder", () => {
+    expect(forAdherence([{ seconds: 119 }, { seconds: 120 }])).toEqual([{ seconds: 120 }]);
+    const phases = [{ label: "Main Set", durationMin: 1, intensityPct: 120 }];
+    expect(ladderWorkMinutes(phases, [{ minutes: 20 / 60, watts: 300 }], 250)).toBeCloseTo(1 / 3);
+    expect(MIN_LADDER_EFFORT_SEC).toBe(20);
+    expect(MIN_ADHERENCE_EFFORT_SEC).toBe(120);
+  });
+  it("powered ride with no work efforts is 0, unpowered is null", () => {
+    const phases = [{ label: "Main Set", durationMin: 20, intensityPct: 105 }];
+    expect(ladderWorkMinutes(phases, [], 250, true)).toBe(0);
+    expect(ladderWorkMinutes(phases, [], 250, false)).toBeNull();
+    expect(ladderWorkMinutes(phases, [], null, true)).toBeNull();
   });
 });

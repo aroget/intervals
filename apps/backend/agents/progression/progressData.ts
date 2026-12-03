@@ -97,6 +97,7 @@ async function loadEfforts(activityIds: string[], minSeconds: number): Promise<M
         .gte("moving_time", minSeconds)
         .not("average_watts", "is", null)
         .order("activity_id")
+        .order("id")
         .range(offset, offset + PAGE - 1);
       if (error) throw new Error("activity_intervals");
       const rows = (data ?? []) as { activity_id: string; moving_time: number | null; average_watts: number | null }[];
@@ -326,11 +327,13 @@ export async function loadProgressInputs(athleteId: string, asOf: string, opts: 
         if (!rx?.energySystem) continue;
         const act = r.activityId ? bundle.actById.get(r.activityId) : undefined;
         const workPrescribed = workMinutes(rx.phases);
+        // Clearly powered: a bike ride with an intensity factor. Only trusted when the intervals load succeeded.
+        const hadPower = !!act && isBike(act.sport) && act.intensity_factor !== null && !bundle.incomplete.includes("intervals");
         const actualEfforts = act ? (bundle.efforts.get(act.id) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts })) : [];
         keys.push({
           date: r.date, energySystem: rx.energySystem, sport: r.sport, state: r.state,
           workMinPrescribed: workPrescribed > 0 ? workPrescribed : null,
-          workMinActual: act ? ladderWorkMinutes(rx.phases, actualEfforts, ftp) : null,
+          workMinActual: act ? ladderWorkMinutes(rx.phases, actualEfforts, ftp, hadPower) : null,
           rpe: act ? (act.rpe ?? act.session_rpe ?? null) : null,
           reason: r.reason,
         });

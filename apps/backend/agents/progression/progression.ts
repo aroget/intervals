@@ -78,8 +78,10 @@ export function computeLadder(sessions: KeySession[], opts: { interrupted: boole
           : opts.interrupted
             ? "an illness or injury interrupted training"
             : null;
-    const asPrescribed = measured.filter((k) => (k.workMinPrescribed === null || (k.workMinActual ?? 0) >= 0.9 * k.workMinPrescribed) && (k.rpe === null || k.rpe <= 8)).length;
-    const judged = measured.length + missed.length;
+    // A done session with no prescribed work minutes has nothing to compare against: it cannot count as "went as prescribed".
+    const judgedDone = measured.filter((k) => k.workMinPrescribed !== null);
+    const asPrescribed = judgedDone.filter((k) => (k.workMinActual ?? 0) >= 0.9 * (k.workMinPrescribed as number) && (k.rpe === null || k.rpe <= 8)).length;
+    const judged = judgedDone.length + missed.length;
     let state: LadderState;
     let reason: string;
     if (regressWhy) {

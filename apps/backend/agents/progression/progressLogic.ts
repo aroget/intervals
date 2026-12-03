@@ -45,7 +45,8 @@ export const MIN_ADHERENCE_EFFORT_SEC = 120;
 /** Session matching and the FTP check use only efforts of at least 2 minutes (as before). */
 export const forAdherence = <T extends { seconds: number }>(efforts: T[]): T[] => efforts.filter((e) => e.seconds >= MIN_ADHERENCE_EFFORT_SEC);
 /** Work minutes for the ladder; null = unmeasured (no power efforts or no FTP), which the ladder treats as no evidence. */
-export function ladderWorkMinutes(phases: { label: string; durationMin: number; intensityPct: number }[], efforts: { minutes: number; watts: number }[], ftp: number | null): number | null {
-  if (ftp === null || efforts.length === 0) return null;
+export function ladderWorkMinutes(phases: { label: string; durationMin: number; intensityPct: number }[], efforts: { minutes: number; watts: number }[], ftp: number | null, hadPower = false): number | null {
+  // Power was recorded but no work effort reached 20 s: the session did not deliver its work (0), not "no evidence".
+  if (ftp === null || (efforts.length === 0 && !hadPower)) return null;
   return workMinutesAchieved(phases, efforts, ftp);
 }

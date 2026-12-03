@@ -85,4 +85,12 @@ describe("computeLadder", () => {
   it("RPE 9+ on an unmeasured done session still regresses", () => {
     expect(computeLadder([s({ workMinActual: null, rpe: 9 })], opts)[0].state).toBe("regress");
   });
+  it("one executed and one powered ride with no work (0 min) is 1 of 2: hold, not advance", () => {
+    const [e] = computeLadder([s(), s({ date: "2026-11-27", workMinActual: 0 })], opts);
+    expect(e.state).toBe("hold");
+  });
+  it("a done session with no prescribed work does not count toward advancing", () => {
+    const [e] = computeLadder([s({ workMinPrescribed: null, workMinActual: 50 }), s({ workMinPrescribed: null, workMinActual: 50 })], opts);
+    expect(e.state).toBe("hold");
+  });
 });
