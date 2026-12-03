@@ -80,7 +80,7 @@ export function matchSession(rx: RxForMatch, act: ActForMatch, ftp: number | nul
   const score = parts.reduce((a, p) => a + p.w * p.s, 0) / total;
   let verdict: MatchResult["verdict"] = score >= MATCH_THRESHOLD ? "match" : score >= PROBABLE_THRESHOLD ? "probable" : "unlikely";
   // Duration alone must not confirm a demanding session: without IF and without interval structure, cap at "probable".
-  const intensityUnknown = act.intensityFactor === null && structure === null;
+  const intensityUnknown = act.intensityFactor === null && (structure === null || !act.efforts.some((e) => e.watts > 0)); // an unpowered ride scores structure 0, which is no measurement
   if (verdict === "match" && intensityUnknown && (rx.intensity === "hard" || rx.intensity === "moderate")) verdict = "probable";
   const reasons = parts.map((p) => `${p.why} ${Math.round(p.s * 100)}%`);
   if (intensityUnknown) reasons.push("intensity unknown");

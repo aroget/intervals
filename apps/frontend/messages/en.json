@@ -19,14 +19,14 @@
   "dashboard": {
     "missed": {
       "title": "Missed sessions",
-      "subtitle": "No activity was found for these planned sessions. What happened?",
+      "subtitle": "These planned sessions have no confirmed activity. What happened?",
       "tired": "Too tired",
       "busy": "Too busy",
       "sick": "Sick or injured",
       "planned_rest": "Planned rest",
       "did_differently": "I did something else",
       "other": "Other",
-      "unverified": "An activity was found, but it could not be confirmed as this session. Which was it?",
+      "unverified": "An activity was found, but it could not be confirmed as this session. Tap \"I did something else\" and pick the activity to confirm it was this session.",
       "pick": "Which activity was it?",
       "saved": "Thanks, noted.",
       "error": "That didn't work. Please try again."

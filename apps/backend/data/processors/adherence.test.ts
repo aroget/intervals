@@ -109,3 +109,14 @@ describe("unverified: a demanding session matched by duration only", () => {
     expect(classifyDay(urx({ date: "2026-12-02" }), [uact], uctx).state).toBe("pending");
   });
 });
+
+describe("unverified: unpowered bike ride with an FTP set", () => {
+  const brx = rx({ date: "2026-11-30", intensity: "hard", sessionType: "key", durationMin: 60, phases: [{ label: "Warm Up", durationMin: 15, intensityPct: 60 }, { label: "Main Set", durationMin: 30, intensityPct: 95 }, { label: "Cool Down", durationMin: 15, intensityPct: 55 }] });
+  const ride = act({ id: "r1", name: "Outdoor Ride", sport: "Ride", tss: null, intensityFactor: null, efforts: [] });
+  it.each([[[]], [[{ minutes: 30, watts: 0 }]]])("is unverified, not done_estimated (efforts %j)", (efforts) => {
+    expect(classifyDay(brx, [{ ...ride, efforts }], ctx({ ftp: 250 })).state).toBe("unverified");
+  });
+  it("a powered ride with real efforts is still done", () => {
+    expect(classifyDay(brx, [{ ...ride, efforts: [{ minutes: 30, watts: 240 }] }], ctx({ ftp: 250 })).state).toBe("done_estimated");
+  });
+});
