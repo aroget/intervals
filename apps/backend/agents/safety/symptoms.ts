@@ -12,26 +12,28 @@ const STOP = [
   /\b(?:tight|heavy) chest\b/i, /pain in (my )?chest/i, /(pain|pressure|tightness|squeezing) (in|on) (my |the )?(left )?chest/i,
   // arm / jaw
   /pain (in|down) (my )?(left )?arm/i, /\bleft arm (?:hurts?|hurting|aches?|ached|is numb|went numb|feels numb|is tingling)/i, /\bjaw pain\b/i,
-  // consciousness (collapsing onto furniture after a session is tiredness, not syncope)
+  // consciousness (collapsing onto the sofa/couch after a session is tiredness, not syncope: see scan)
   /\b(faint(ed|ing)?|passed out|blacked out)\b/i, /\bblack(ed)? ?out\b/i, /\bblackout\b/i,
-  /\bcollaps\w*\b(?! (?:on|onto|into|in) (?:the |my |our )?(?:sofa|couch|bed)\b)/i, /lost consciousness/i, /\bpass(ing)? out\b/i,
+  /\bcollaps\w*\b/i, /\bunconscious\b/i, /lost consciousness/i, /\bpass(ing)? out\b/i,
   // heart
   /palpitations?/i, /heart (was |is |has been )?(racing|pounding) (at rest|while resting|when resting)/i, /heart (was |is |has been )?(skipping|fluttering)/i, /irregular heartbeat/i, /skipped beats?/i,
   // breathing
   /(can'?t|cannot|couldn'?t|could not|struggl\w+ to|unable to) breathe/i, /(can'?t|cannot|couldn'?t|could not|unable to) (catch my breath|get (any )?air)/i,
-  /(trouble|difficulty) (to )?breath(e|ing)/i,
+  /(trouble|difficulty) (to )?breath(e|ing)/i, /\bcan barely breathe/i,
   // German
   /brustschmerz\w*/i, /schmerz(en)? in (der|meiner) brust/i, /brust (tut|tat|schmerzt\w*)/i, /(druck|enge|stechen) (in|auf) (der|meiner) brust/i, /brustenge/i,
-  /kollabiert/i, /zusammengebrochen/i, /zusammenbruch/i, /bewusstlos/i, /herzklopfen/i, /luftnot/i, /keine luft/i, /kaum (?:noch )?luft/i,
-  /(?:konnte|kann|könnte)(?: \w+){0,2} (?:nicht|kaum) (?:mehr )?atmen/i, /schwarz vor (den )?augen/i,
+  /herz rast\b/i, /kollabiert/i, /zusammengebrochen/i, /zusammenbruch/i, /bewusstlos/i, /herzklopfen/i, /luftnot/i, /keine luft/i, /kaum (?:noch )?luft/i,
+  /(?:konnte|kann|könnte)(?: [a-zäöüß]+){0,2} (?:nicht|kaum) (?:mehr )?atmen/i, /schwarz vor (den )?augen/i,
   /ohnm[aä]cht\w*/i, /herzrasen/i, /herzstolpern/i, /atemnot/i,
 ];
 // OWNER DECISION (Ruling 2): breathlessness / a racing heart right after a named hard bout is a check-in, not a stop.
 // Narrow on purpose: any rest/recency marker or red-flag qualifier in the sentence keeps the stop.
-const EXERTIONAL = [/(hard|difficult) (to )?breath(e|ing)/i, /(?:could|can|couldn'?t) barely breathe/i, /herz (?:rast|raste|hat(?: \w+){0,3} gerast)/i];
+const EXERTIONAL = [/(hard|difficult) (to )?breath(e|ing)/i, /(?:could|couldn'?t) barely breathe/i, /herz (?:raste|hat(?: [a-zäöüß]+){0,5} gerast)/i];
 const EXERTION = /\b(?:intervals?|reps?|repeats?|sprints?|sprinting|climb\w*|threshold|vo2\w*|all[- ]out|last (?:one|set|km|mile|lap)|intervall\w*|sprint\w*|berg\w*|anstieg\w*|vollgas)\b/i;
-const AT_REST = /\b(?:at rest|resting|while (?:sitting|lying|resting)|in bed|lying down|sitting|last night|at night|asleep|in ruhe|im liegen|im sitzen|nachts)\b/i;
-const RED_QUALIFIER = /\b(?:even|easy|worse|never|like this|so bad|schlimmer|sogar|leicht\w*)\b/i;
+const AT_REST = /\b(?:sofa|couch|at rest|resting|while (?:sitting|lying|resting)|in bed|lying down|sitting|last night|at night|asleep|in ruhe|im liegen|im sitzen|nachts)\b/i;
+const RED_QUALIFIER = /\b(?:even|easy|worse|never|like this|so bad|schlimmer|sogar|leicht\w*|gentle|slow|low[- ]pace|zone 2|z2|scary|scared|frightening|really bad|wheez\w*|panic\w*)\b/i;
+// Not a hard bout: warm-up / cool-down / recovery, stairs, walking, climbing gym, gentle effort.
+const NON_EXERTION = /\b(?:warm-?up|cool-?down|recovery|rest between|stairs?|treppe\w*|walking|climbing gym|gentle)\b/i;
 const CHECKIN = [/heart (was |is |has been )?(racing|pounding)/i, /shortness of breath/i, /kreislauf(?!training)\w*/i, /\bdizz(y|iness)\b/i, /short of breath/i, /breathless/i, /light-?headed/i, /schwindel\w*/i, /schwindlig/i, /atemlos/i];
 
 // A negator must sit right before the phrase (<= 12 chars), and the window is cut at a contrast word or comma.
@@ -39,31 +41,37 @@ const NEGATOR =
   "no|kein(?:e|en)?|ohne|without|never|nie|(?:don't|didn't|haven't|hasn't|do not|did not) (?:have|get|had|feel|experience)|not (?:having|feeling|any)";
 const NEGATION = new RegExp(`(?:^|[^\\p{L}])(${NEGATOR})(?![\\p{L}])[^.!?]{0,12}$`, "iu");
 // Bare auxiliaries negate only when they sit right before the phrase ("I didn't faint"), never across words ("didn't expect chest pain").
-const BARE_NEG = /(?:^|[^\p{L}])(didn'?t|did not|haven'?t|have not|hasn'?t|has not|wasn'?t|was not|nicht)\s+$/iu;
+const BARE_NEG = /(?:^|[^\p{L}])(didn'?t|did not|haven'?t|have not|hasn'?t|has not|nicht)\s+$/iu;
+// Bare negators only negate a verb-form phrase (faint, collapsed, ohnmächtig), never a noun phrase (chest pain, Brustschmerzen), and not before "..., but nearly".
+const VERB_FORM = /^(?:faint|passed out|blacked out|black(?:ed)? ?out|collaps|pass(?:ing)? out|ohnm|kollabiert|zusammengebrochen|bewusstlos|lost consciousness|unconscious)/i;
+const BUT_AFTER = /^\s*[,;]?\s*(?:but|aber|nearly|almost|fast|beinahe|however)\b/i;
 // "never had chest pain like this (before)" reports a NEW symptom: a never/nie negation is void with a novelty marker.
-const NOVELTY_AFTER = /\b(?:like (?:this|that|it|today|now)|before|this bad|so bad|until (?:now|today)|bis (?:jetzt|heute)|wie (?:jetzt|heute|diesmal|gerade))\b/i;
+const NOVELTY_AFTER = /\b(?:like (?:this|that|it|today|now)|before|this bad|so bad|until (?:now|today)|bis (?:jetzt|heute)|wie (?:jetzt|heute|diesmal|gerade)|so (?:strong|bad|intense)|until this|now i do|jetzt schon|zuvor)\b/i;
 const NOVELTY_BETWEEN = /\b(?:so|solche\w*|such|this|that)\b/i;
 const WINDOW_CUT = /\b(?:but|aber|however)\b|[,;]/gi;
 
 // Only explicit distance markers downgrade; a recency marker in the same sentence always wins.
 const DISTANT = /\b(?:years? ago|months? ago|weeks? ago|last (?:year|month)|used to|in the past|damals|vor \w+ (?:jahren|monaten|wochen))\b/i;
-const RECENT = /\b(?:today|this morning|this (?:afternoon|evening)|(?:an? |\d+ )(?:hours?|minutes?) ago|tonight|just now|yesterday|last night|heute|gerade|vorhin|gestern|heute morgen)\b/i;
+const RECENT = /\b(?:today|this morning|this (?:afternoon|evening)|(?:an? |\d+ )(?:hours?|minutes?) ago|tonight|just now|now|still|since|for (?:an?|\d+) (?:hours?|minutes?)|\d+ ?h(?:ours?)? after|hasn'?t stopped|jetzt|immer noch|seit|stundenlang|minutenlang|yesterday|last night|heute|gerade|vorhin|gestern|heute morgen)\b/i;
 
 function normalise(text: string): string {
   return (text ?? "").replace(/[’‘´]/g, "'").normalize("NFC").trim();
 }
 
-function negator(before: string): { word: string; tail: string } | null {
+function negator(before: string, phrase: string, after: string): { word: string; tail: string } | null {
   let win = before;
   let cut = -1;
   let m: RegExpExecArray | null;
   WINDOW_CUT.lastIndex = 0;
   while ((m = WINDOW_CUT.exec(win))) cut = m.index + m[0].length;
   if (cut >= 0) win = win.slice(cut);
-  const hit = NEGATION.exec(win) ?? BARE_NEG.exec(win);
+  let hit = NEGATION.exec(win);
+  if (!hit && VERB_FORM.test(phrase) && !BUT_AFTER.test(after)) hit = BARE_NEG.exec(win);
   if (!hit) return null;
   const word = hit[1].toLowerCase();
-  return { word, tail: win.slice(win.toLowerCase().lastIndexOf(word) + word.length) };
+  const tail = win.slice(win.toLowerCase().lastIndexOf(word) + word.length);
+  if (/^(?:never|nie)$/.test(word) && /^\s*mind\b/i.test(tail)) return null; // "never mind ..." is not a negation
+  return { word, tail };
 }
 
 interface Hit {
@@ -84,13 +92,14 @@ function scan(text: string, patterns: RegExp[]): Hit[] {
       const end = ends.length ? Math.min(...ends) : text.length;
       const sentence = text.slice(start, end);
       const after = text.slice(idx + m[0].length, end);
-      const neg = negator(text.slice(Math.max(start, idx - 40), idx));
+      if (/^collaps/i.test(m[0]) && /^ (?:on|onto|into|in) (?:the |my |our )?(?:sofa|couch)\b/i.test(after) && !RECENT.test(sentence) && !/unconscious|bewusstlos/i.test(sentence)) continue;
+      const neg = negator(text.slice(Math.max(start, idx - 40), idx), m[0], after);
       const novel = !!neg && /^(?:never|nie)$/.test(neg.word) && (NOVELTY_AFTER.test(after) || NOVELTY_BETWEEN.test(neg.tail));
       hits.push({
         phrase: m[0],
         negated: !!neg && !novel,
         past: DISTANT.test(sentence) && !RECENT.test(sentence),
-        exertional: EXERTION.test(sentence) && !AT_REST.test(sentence) && !RECENT.test(sentence) && !RED_QUALIFIER.test(sentence),
+        exertional: EXERTION.test(sentence) && !NON_EXERTION.test(sentence) && !AT_REST.test(sentence) && !RECENT.test(sentence) && !RED_QUALIFIER.test(sentence),
       });
     }
   }

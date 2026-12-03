@@ -86,4 +86,31 @@ describe("detectSymptoms", () => {
     expect(detectSymptoms("I didn't expect chest pain on an easy run").level).toBe("stop"); // a bare auxiliary only negates when adjacent
     expect(detectSymptoms("I almost collapsed").level).toBe("stop");
   });
+  it("fix round 1: exertion downgrade never applies to present/persisting symptoms", () => {
+    for (const x of ["the intervals were fine, now it's hard to breathe", "hard to breathe right now after the intervals", "after the sprints it was hard to breathe for an hour",
+      "hard to breathe 2 hours after the intervals", "hard to breathe since the threshold session", "hard to breathe after the reps and it hasn't stopped",
+      "after the intervals I still can barely breathe", "Herz rast seit dem Intervall", "Herz rast jetzt nach dem Intervall"]) expect(detectSymptoms(x).level, x).toBe("stop");
+  });
+  it("fix round 1: stairs, gym, warm-up, recovery and gentle effort are not exertion", () => {
+    for (const x of ["hard to breathe climbing stairs", "hard to breathe in a climbing gym", "hard to breathe in the rest between intervals", "hard to breathe on recovery between intervals",
+      "hard to breathe during the warm-up before the intervals", "it was hard to breathe in the cool-down after intervals", "hard to breathe on the gentle climb", "hard to breathe walking up the climb"]) expect(detectSymptoms(x).level, x).toBe("stop");
+  });
+  it("fix round 1: low effort, alarm words and furniture keep the stop", () => {
+    for (const x of ["hard to breathe on the climb, at a low pace", "hard to breathe on the climb, scary", "hard to breathe on the last interval and I'm scared",
+      "the last interval: hard to breathe and wheezing", "hard to breathe on the sofa after the intervals", "hard to breathe on the couch after the intervals"]) expect(detectSymptoms(x).level, x).toBe("stop");
+  });
+  it("fix round 1: bare negators only negate verb forms", () => {
+    for (const x of ["I wasn't chest pain free all day", "ich weiß nicht Brustschmerzen", "Ich hatte nicht Herzrasen", "Es ist nicht Brustschmerz sondern Druck", "I didn't faint, but nearly"]) expect(detectSymptoms(x).level, x).toBe("stop");
+    expect(detectSymptoms("I didn't faint").level).toBeNull();
+    expect(detectSymptoms("ich bin nicht ohnmächtig geworden").level).toBeNull();
+  });
+  it("fix round 1: collapse in bed / unconscious / recent stays a stop", () => {
+    for (const x of ["I collapsed in bed this morning", "collapsed on my bed unconscious", "I collapsed in bed", "I collapsed on the sofa this morning", "I was unconscious"]) expect(detectSymptoms(x).level, x).toBe("stop");
+    expect(detectSymptoms("I collapsed on the sofa after the long ride").level).toBeNull();
+  });
+  it("fix round 1: German umlaut gaps, never mind, extra novelty markers", () => {
+    for (const x of ["Ich konnte überhaupt nicht atmen", "ich konnte plötzlich nicht atmen", "Mein Herz hat nach dem Sprint stundenlang gerast", "never mind my chest felt tight today",
+      "never had chest pain so strong", "I never had chest pain until this week"]) expect(detectSymptoms(x).level, x).toBe("stop");
+    expect(detectSymptoms("Mein Herz hat während des Sprints gerast").level).toBe("checkin");
+  });
 });
