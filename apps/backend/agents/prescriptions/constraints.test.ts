@@ -61,5 +61,12 @@ describe("violations: what gets pushed", () => {
     expect(structureMinutes("-15m 75%\n\n4x\n-8m 95%\n-2m 70%\n\n-10m 75%")).toBe(65);
     expect(structureMinutes("- 1h30m 60%")).toBe(90);
     expect(structureMinutes("- 2km Z2")).toBeNull();
+    expect(structureMinutes("- 1h 30m 60%")).toBe(90);
+    expect(structureMinutes("- 5x 4m 120%")).toBe(20);
+  });
+  it("a rest row with an empty phase is not a violation, whatever the sport", () => {
+    const rest = { sport: "rest", durationMin: 0, intensity: "rest", structure: "", phases: [{ durationMin: 0, intensityPct: 0 }] };
+    expect(violations(rest, constraintsFromReadiness("rest"))).toEqual([]);
+    expect(violations({ ...rest, sport: "run" }, { ...constraintsFromReadiness("rest"), avoidSports: ["run"] })).toEqual([]);
   });
 });

@@ -56,13 +56,19 @@ export function structureMinutes(structure: string | null | undefined): number |
     const rep = /(?:^|\s)(\d+)\s*x$/i.exec(line);
     if (rep) { mult = Number(rep[1]); continue; }
     if (!line.startsWith("-")) { mult = 1; continue; }
-    for (const tok of line.slice(1).trim().split(/\s+/)) {
+    const toks = line.slice(1).trim().split(/\s+/);
+    let lineMult = 1;
+    const pre = /^(\d+)x$/i.exec(toks[0] ?? "");
+    if (pre) { lineMult = Number(pre[1]); toks.shift(); }
+    let secs = 0;
+    let any = false;
+    for (const tok of toks) {
       const t = TIME_TOKEN.exec(tok);
-      if (!t || (!t[1] && !t[2] && !t[3])) continue;
-      total += mult * (Number(t[1] ?? 0) * 60 + Number(t[2] ?? 0) + Number(t[3] ?? 0) / 60);
-      found = true;
-      break;
+      if (!t || (!t[1] && !t[2] && !t[3])) { if (any) break; continue; }
+      secs += Number(t[1] ?? 0) * 3600 + Number(t[2] ?? 0) * 60 + Number(t[3] ?? 0);
+      any = true;
     }
+    if (any) { total += mult * lineMult * (secs / 60); found = true; }
   }
   return found ? Math.round(total) : null;
 }
@@ -77,7 +83,9 @@ export interface RxForCheck {
 }
 
 function effectiveLevel(rx: RxForCheck): string | null {
-  const phasePct = rx.phases?.length ? Math.max(...rx.phases.map((p) => p.intensityPct)) : null;
+  if (rx.intensity === "rest") return "rest";
+  const real = (rx.phases ?? []).filter((p) => Number.isFinite(p.durationMin) && Number.isFinite(p.intensityPct) && p.durationMin > 0 && p.intensityPct > 0);
+  const phasePct = real.length ? Math.max(...real.map((p) => p.intensityPct)) : null;
   const cands = [rx.intensity, rx.intensity === "rest" ? null : structureLevel(rx.structure), phasePct === null ? null : levelOf(phasePct, STEP_BANDS.ftp)];
   let best: string | null = null;
   for (const l of cands) if (l && (best === null || (RANK[l] ?? 0) > (RANK[best] ?? 0))) best = l;
@@ -85,7 +93,8 @@ function effectiveLevel(rx: RxForCheck): string | null {
 }
 
 function effectiveMinutes(rx: RxForCheck): number | null {
-  const phaseSum = rx.phases?.length ? rx.phases.reduce((a, p) => a + p.durationMin, 0) : null;
+  const real = (rx.phases ?? []).filter((p) => Number.isFinite(p.durationMin) && p.durationMin > 0);
+  const phaseSum = real.length ? real.reduce((a, p) => a + p.durationMin, 0) : null;
   const known = [rx.durationMin, phaseSum, structureMinutes(rx.structure)].filter((m): m is number => m !== null);
   return known.length ? Math.max(...known) : null;
 }
@@ -96,13 +105,14 @@ export function violations(rx: RxForCheck, c: DayConstraints): string[] {
   const level = effectiveLevel(rx);
   const minutes = effectiveMinutes(rx);
   const sport = canonicalSport(rx.sport);
+  const isRest = label === "rest";
   const levels = [...new Set([label, level].filter((l): l is string => !!l))];
   const say = (l: string) => (l === label ? `${l}` : `the workout structure is ${l};`);
   if (c.restOnly && level !== null && level !== "rest") out.push("a rest day is required");
   if (c.maxDurationMin !== null && minutes !== null && minutes > c.maxDurationMin) out.push(`${minutes} min exceeds the ${c.maxDurationMin} min cap`);
   for (const l of levels) if ((c.noIntensity as string[]).includes(l)) out.push(l === label ? `${l} intensity is not allowed` : `${say(l)} ${l} intensity is not allowed`);
   const restricted = new Set(Object.entries(c.sportRestrictions).filter(([s]) => canonicalSport(s) === sport).flatMap(([, l]) => l as string[]));
-  for (const l of levels) if (sport && restricted.has(l)) out.push(l === label ? `${l} ${rx.sport} is not allowed` : `${say(l)} ${l} ${rx.sport} is not allowed`);
-  if (sport && level !== "rest" && c.avoidSports.some((s) => canonicalSport(s) === sport)) out.push(`${rx.sport} should be avoided`);
+  for (const l of levels) if (sport && !isRest && restricted.has(l)) out.push(l === label ? `${l} ${rx.sport} is not allowed` : `${say(l)} ${l} ${rx.sport} is not allowed`);
+  if (sport && !isRest && level !== "rest" && c.avoidSports.some((s) => canonicalSport(s) === sport)) out.push(`${rx.sport} should be avoided`);
   return out;
 }
