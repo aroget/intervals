@@ -58,4 +58,32 @@ describe("detectSymptoms", () => {
     for (const t of [...en, ...de]) expect(detectSymptoms(t).level, t).toBe("stop");
     for (const t of ["I feel lightheaded", "a bit dizzy", "short of breath after stairs", "shortness of breath after the intervals", "my heart was pounding on the hill repeats", "Kreislaufprobleme heute"]) expect(detectSymptoms(t).level, t).toBe("checkin");
   });
+  it("stops on the reviewers' missed recent symptoms (F)", () => {
+    for (const t of [
+      "I've never had chest pain like this before", "Never felt chest pressure like this, started an hour ago", "I never had such chest pain",
+      "My chest felt tight this morning", "chest was tight", "I couldn't breathe last night", "couldn't catch my breath", "my left arm hurts",
+      "Ich hatte heute Schmerz in der Brust", "Die Brust tat weh", "Mein Herz hat gerast", "bin heute zusammengebrochen", "noch nie so starke Brustschmerzen gehabt",
+      "it was hard to breathe last night", "hard to breathe while sitting on the sofa",
+      "could barely breathe last night", "my chest felt heavy", "heavy chest since lunch", "Ich konnte nicht atmen", "ich bekam kaum Luft",
+    ]) expect(detectSymptoms(t).level, t).toBe("stop");
+  });
+  it("the exertion downgrade is narrow: recency, red-flag qualifiers and vague words keep the stop (I, OWNER DECISION)", () => {
+    for (const t of [
+      "the last interval today was hard to breathe", "the last interval was hard to breathe even though it was easy", "hard to breathe on the climb, worse than ever",
+      "never been that hard to breathe on a sprint", "it was hard to breathe during the race", "hard to breathe on the tempo effort", "hard to breathe on the hills",
+    ]) expect(detectSymptoms(t).level, t).toBe("stop");
+  });
+  it("does not stop on the reviewers' false positives (G)", () => {
+    expect(detectSymptoms("I collapsed on the sofa after the long ride").level).toBeNull();
+    expect(detectSymptoms("I didn't faint").level).toBeNull();
+    expect(detectSymptoms("ich bin nicht ohnmächtig geworden").level).toBeNull();
+    expect(detectSymptoms("the last interval was hard to breathe").level).toBe("checkin");
+    expect(detectSymptoms("could barely breathe on the last sprint").level).toBe("checkin");
+    expect(detectSymptoms("mein Herz hat beim Sprint gerast").level).toBe("checkin");
+  });
+  it("keeps the old negation behaviour where there is no novelty marker (H)", () => {
+    expect(detectSymptoms("I never had chest pain").level).toBeNull();
+    expect(detectSymptoms("I didn't expect chest pain on an easy run").level).toBe("stop"); // a bare auxiliary only negates when adjacent
+    expect(detectSymptoms("I almost collapsed").level).toBe("stop");
+  });
 });
