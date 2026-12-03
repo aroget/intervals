@@ -33,6 +33,13 @@ describe("safeFallbackPrescription", () => {
   });
 });
 
+describe("fallback shapes under the structure check", () => {
+  it("every fallback passes validatePrescription under a no-moderate/hard limit", () => {
+    const c = { ...constraintsFromReadiness("high"), noIntensity: ["moderate", "hard"] as ("moderate" | "hard")[] };
+    for (const sport of ["run", "bike", "swim"]) expect(validatePrescription(safeFallbackPrescription(c, sport), c), sport).toBeNull();
+  });
+});
+
 describe("shouldUseFallback", () => {
   const svErr = Object.assign(new Error("x"), { name: "StructuredValidationError" });
   const net = new Error("503 upstream");

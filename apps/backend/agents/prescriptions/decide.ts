@@ -10,6 +10,8 @@ export interface ExistingRx {
   sport: string | null;
   durationMin: number | null;
   intensity: string | null;
+  structure?: string | null;
+  phases?: { durationMin: number; intensityPct: number }[] | null;
 }
 
 export type Intent = "system" | "athlete" | "safety";
