@@ -105,3 +105,9 @@ export function commitProfile(results: DayResult[]) {
     };
   });
 }
+
+/** Days to offer for the tap. Nothing when inputs are incomplete: a failed reasons read would re-offer days already answered. */
+export function tapDays(bundle: { results: DayResult[]; incomplete: string[] }, today: string, days: number, max: number): DayResult[] {
+  if (bundle.incomplete.length) return [];
+  return unresolvedDays(bundle.results, today, days).slice(0, max);
+}

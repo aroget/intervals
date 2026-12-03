@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { adherenceRates, classifyDay, commitProfile, unresolvedDays, type AdherenceAct, type AdherenceRx, type DayResult } from "./adherence.js";
+import { adherenceRates, classifyDay, commitProfile, tapDays, unresolvedDays, type AdherenceAct, type AdherenceRx, type DayResult } from "./adherence.js";
 import { eventNameFor } from "../intervals/commit.js";
 
 const rx = (o: Partial<AdherenceRx> = {}): AdherenceRx => ({
@@ -78,5 +78,13 @@ describe("commitProfile", () => {
     expect(wed).toMatchObject({ prescribed: 2, done: 1, rate: 0.5, medianMin: 50 });
     expect(sat).toMatchObject({ prescribed: 2, done: 2, rate: 1, medianMin: 160 });
     expect(p.find((x) => x.weekday === 7)).toBeUndefined(); // only pending/excused days: no data
+  });
+});
+
+describe("tapDays", () => {
+  it("offers no tap days when the adherence inputs are incomplete", () => {
+    const missed = { date: "2026-11-30", state: "missed", reason: null, activityId: null, actualMin: null, confidence: null, sessionType: "key", sport: "bike", intensity: "hard" } as DayResult;
+    expect(tapDays({ results: [missed], incomplete: [] }, "2026-12-02", 14, 3)).toHaveLength(1);
+    expect(tapDays({ results: [missed], incomplete: ["day_reasons"] }, "2026-12-02", 14, 3)).toEqual([]);
   });
 });

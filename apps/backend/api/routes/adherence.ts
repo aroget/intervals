@@ -5,8 +5,8 @@ import { z } from "zod";
 import { db } from "../../db/client.js";
 import { loadPrescribedWorkouts, loadProfile } from "../../db/loaders.js";
 import { applyNotebookOps } from "../../agents/notebook/store.js";
-import { loadAdherenceResults } from "../../agents/progression/progressData.js";
-import { unresolvedDays } from "../../data/processors/adherence.js";
+import { invalidateAdherence, loadAdherenceBundle } from "../../agents/progression/progressData.js";
+import { tapDays } from "../../data/processors/adherence.js";
 import { isIsoDate, todayFor } from "../../utils/dates.js";
 
 const adherence = new Hono();
@@ -43,8 +43,9 @@ adherence.get("/:athleteId/unresolved", async (c) => {
   try {
     const profile = await loadProfile(athleteId);
     const today = todayFor(profile.timezone ?? "UTC", new Date());
-    const results = await loadAdherenceResults(athleteId, today);
-    const missed = unresolvedDays(results, today, window).slice(0, MAX_DAYS);
+    const bundle = await loadAdherenceBundle(athleteId, { asOf: today, fresh: true });
+    if (bundle.incomplete.length) return c.json({ days: [], incomplete: true });
+    const missed = tapDays(bundle, today, window, MAX_DAYS);
     if (!missed.length) return c.json({ days: [] });
 
     const dates = missed.map((d) => d.date);
@@ -115,6 +116,7 @@ adherence.post("/:athleteId/reason", async (c) => {
       if (isMissingTable(error)) return c.json(TABLE_MISSING, 503);
       throw new Error("day_reasons upsert failed");
     }
+    invalidateAdherence(athleteId);
 
     if (reason === "sick") {
       const result = await applyNotebookOps(

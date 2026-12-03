@@ -20,7 +20,7 @@ import { evaluateFtpTrust, type FtpTrust } from "./ftpTrust.js";
 import { evaluateGap, type GapResult } from "./gapCheck.js";
 import { computeLadder, workMinutes, type KeySession, type LadderEntry } from "./progression.js";
 import { renderProgressContext } from "./progressContext.js";
-import { effectiveToday, interrupted, rxKey } from "./progressLogic.js";
+import { adherenceMemoKey, effectiveToday, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
 
 const WINDOW_DAYS = 90;
 const LADDER_DAYS = 28;
@@ -232,10 +232,19 @@ export async function loadAdherenceResults(athleteId: string, asOf: string): Pro
   return (await loadAdherenceBundle(athleteId, { asOf })).results;
 }
 
-/** The full adherence bundle for an explicit window (`from` defaults to asOf - 90 days). Memoised per (athlete, asOf, from). */
-export function loadAdherenceBundle(athleteId: string, opts: { asOf: string; from?: string }): Promise<AdherenceBundle> {
+/** The full adherence bundle for an explicit window (`from` defaults to asOf - 90 days). Memoised per (athlete, asOf, from); `fresh` bypasses the memo. */
+export function loadAdherenceBundle(athleteId: string, opts: { asOf: string; from?: string; fresh?: boolean }): Promise<AdherenceBundle> {
   const from = opts.from ?? addDays(opts.asOf, -WINDOW_DAYS);
-  return memoised(`adh|${athleteId}|${opts.asOf}|${from}`, () => computeAdherence(athleteId, { asOf: opts.asOf, from }));
+  const key = adherenceMemoKey(athleteId, opts.asOf, from);
+  if (opts.fresh) memo.delete(key);
+  return memoised(key, () => computeAdherence(athleteId, { asOf: opts.asOf, from }));
+}
+
+/** Drop this athlete's memoised adherence (after a reason tap). Per process only: other serverless instances expire within the TTL. */
+export function invalidateAdherence(athleteId: string): number {
+  let n = 0;
+  for (const k of [...memo.keys()]) if (isAdherenceKeyOf(k, athleteId)) { memo.delete(k); n++; }
+  return n;
 }
 
 /** FTP evidence: Intervals' rolling eFTP of recent bike activities (a JSON-path field, not the whole raw_data) and their hard efforts. */

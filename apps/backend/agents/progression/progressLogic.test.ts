@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { effectiveToday, interrupted, rxKey } from "./progressLogic.js";
+import { adherenceMemoKey, effectiveToday, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
 import type { NotebookItem } from "../notebook/types.js";
 
 const item = (o: Partial<NotebookItem>) => ({ subtype: "illness", status: "active", startsOn: null, endsOn: null, createdAt: "2027-01-01T08:00:00Z", resolvedAt: null, ...o }) as NotebookItem;
@@ -42,5 +42,14 @@ describe("interrupted", () => {
   });
   it("ignores other subtypes", () => {
     expect(interrupted([item({ subtype: null, startsOn: "2027-03-18" })], today)).toBe(false);
+  });
+});
+
+describe("adherence memo keys", () => {
+  it("are per athlete and recognisable for invalidation", () => {
+    const k = adherenceMemoKey("ath-1", "2026-12-02", "2026-09-03");
+    expect(isAdherenceKeyOf(k, "ath-1")).toBe(true);
+    expect(isAdherenceKeyOf(k, "ath-12")).toBe(false);
+    expect(isAdherenceKeyOf(`ftp|ath-1|2026-12-02`, "ath-1")).toBe(false);
   });
 });

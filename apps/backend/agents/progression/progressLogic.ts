@@ -31,3 +31,6 @@ export function interrupted(items: NotebookItem[], today: string, windowDays = 1
     return start <= today && end >= from;
   });
 }
+
+export const adherenceMemoKey = (athleteId: string, asOf: string, from: string) => `adh|${athleteId}|${asOf}|${from}`;
+export const isAdherenceKeyOf = (key: string, athleteId: string) => key.startsWith(`adh|${athleteId}|`);
