@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { adherenceMemoKey, effectiveToday, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
 import type { NotebookItem } from "../notebook/types.js";
 
-const item = (o: Partial<NotebookItem>) => ({ subtype: "illness", status: "active", startsOn: null, endsOn: null, createdAt: "2027-01-01T08:00:00Z", resolvedAt: null, ...o }) as NotebookItem;
+const item = (o: Partial<NotebookItem>) => ({ subtype: "illness", status: "active", startsOn: null, endsOn: null, createdAt: "2027-01-01T08:00:00Z", resolvedAt: null, severity: null, trend: null, effects: [], ...o }) as NotebookItem;
 
 describe("effectiveToday", () => {
   it("never looks past the real today", () => {
@@ -23,25 +23,27 @@ describe("rxKey", () => {
   });
 });
 
+const OPTS = { windowDays: 14, painStopSeverity: 4 };
+
 describe("interrupted", () => {
   const today = "2027-03-20";
   it("counts illness overlapping the window", () => {
-    expect(interrupted([item({ startsOn: "2027-03-15", endsOn: "2027-03-16" })], today)).toBe(true);
-    expect(interrupted([item({ startsOn: "2027-02-01", endsOn: "2027-02-05" })], today)).toBe(false);
+    expect(interrupted([item({ startsOn: "2027-03-15", endsOn: "2027-03-16" })], today, OPTS)).toBe(true);
+    expect(interrupted([item({ startsOn: "2027-02-01", endsOn: "2027-02-05" })], today, OPTS)).toBe(false);
   });
   it("counts an open illness", () => {
-    expect(interrupted([item({ startsOn: "2027-03-18" })], today)).toBe(true);
+    expect(interrupted([item({ startsOn: "2027-03-18" })], today, OPTS)).toBe(true);
   });
   it("counts pain that started within the window", () => {
-    expect(interrupted([item({ subtype: "pain", startsOn: "2027-03-12" })], today)).toBe(true);
-    expect(interrupted([item({ subtype: "pain", startsOn: null, createdAt: "2027-03-19T10:00:00Z" })], today)).toBe(true);
+    expect(interrupted([item({ subtype: "pain", severity: 5, startsOn: "2027-03-12" })], today, OPTS)).toBe(true);
+    expect(interrupted([item({ subtype: "pain", severity: 5, startsOn: null, createdAt: "2027-03-19T10:00:00Z" })], today, OPTS)).toBe(true);
   });
   it("does not count a chronic active pain item with no end date", () => {
-    expect(interrupted([item({ subtype: "pain", startsOn: "2027-01-10" })], today)).toBe(false);
-    expect(interrupted([item({ subtype: "pain", startsOn: null, createdAt: "2027-01-10T10:00:00Z" })], today)).toBe(false);
+    expect(interrupted([item({ subtype: "pain", severity: 5, startsOn: "2027-01-10" })], today, OPTS)).toBe(false);
+    expect(interrupted([item({ subtype: "pain", severity: 5, startsOn: null, createdAt: "2027-01-10T10:00:00Z" })], today, OPTS)).toBe(false);
   });
   it("ignores other subtypes", () => {
-    expect(interrupted([item({ subtype: null, startsOn: "2027-03-18" })], today)).toBe(false);
+    expect(interrupted([item({ subtype: null, startsOn: "2027-03-18" })], today, OPTS)).toBe(false);
   });
 });
 
@@ -51,5 +53,16 @@ describe("adherence memo keys", () => {
     expect(isAdherenceKeyOf(k, "ath-1")).toBe(true);
     expect(isAdherenceKeyOf(k, "ath-12")).toBe(false);
     expect(isAdherenceKeyOf(`ftp|ath-1|2026-12-02`, "ath-1")).toBe(false);
+  });
+});
+
+describe("interrupted (pain significance)", () => {
+  it("mild pain (below stop severity, no restriction, not worse) is not an interruption", () => {
+    const mild = item({ subtype: "pain", severity: 2, startsOn: "2026-11-28", effects: [] });
+    const o = { windowDays: 14, painStopSeverity: 4 };
+    expect(interrupted([mild], "2026-12-02", o)).toBe(false);
+    expect(interrupted([{ ...mild, severity: 5 }], "2026-12-02", o)).toBe(true);
+    expect(interrupted([{ ...mild, trend: "worse" }], "2026-12-02", o)).toBe(true);
+    expect(interrupted([{ ...mild, effects: [{ type: "no_intensity", levels: ["hard"] }] } as NotebookItem], "2026-12-02", o)).toBe(true);
   });
 });

@@ -14,7 +14,8 @@ import { loadFtpTestSettings } from "../../settings/loadSettings.js";
 import { isMissingTableError } from "../../settings/missingTable.js";
 import { addDays, daysBetween } from "../../utils/dates.js";
 import { excusedDates } from "../notebook/effects.js";
-import { loadNotebook } from "../notebook/store.js";
+import { loadEffectThresholds, loadNotebook } from "../notebook/store.js";
+import { thresholdValue } from "../../settings/thresholds.js";
 import type { NotebookItem } from "../notebook/types.js";
 import { evaluateFtpTrust, type FtpTrust } from "./ftpTrust.js";
 import { evaluateGap, type GapResult } from "./gapCheck.js";
@@ -320,6 +321,7 @@ export async function loadProgressInputs(athleteId: string, asOf: string, opts: 
     try {
       const ladderFrom = addDays(asOf, -LADDER_DAYS);
       const keys: KeySession[] = [];
+      const painStopSeverity = await loadEffectThresholds(athleteId).then((t) => t.painStopSeverity).catch(() => thresholdValue("notebook.pain_stop_severity"));
       for (const r of bundle.results) {
         if (r.sessionType !== "key" || r.date < ladderFrom) continue;
         const rx = bundle.rxByKey.get(rxKey(r.date, r.sport));
@@ -332,9 +334,10 @@ export async function loadProgressInputs(athleteId: string, asOf: string, opts: 
           workMinPrescribed: workPrescribed > 0 ? workPrescribed : null,
           workMinActual: act ? (workMinutesAchieved(rx.phases, actualEfforts, ftp) ?? null) : null,
           rpe: act ? (act.rpe ?? act.session_rpe ?? null) : null,
+          reason: r.reason,
         });
       }
-      out.ladder = computeLadder(keys, { interrupted: interrupted(bundle.items, asOf, INTERRUPTION_DAYS), ftpDiverged });
+      out.ladder = computeLadder(keys, { interrupted: interrupted(bundle.items, asOf, { windowDays: INTERRUPTION_DAYS, painStopSeverity }), ftpDiverged });
     } catch (e) {
       console.warn("[progress] ladder failed:", errClass(e));
     }

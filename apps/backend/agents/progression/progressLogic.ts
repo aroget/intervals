@@ -17,15 +17,19 @@ export function effectiveToday(planningDate: string, realToday: string | null | 
 /** Key of a prescription within a day (two prescriptions can share a date). */
 export const rxKey = (date: string, sport: string) => `${date}|${sport}`;
 
+const RESTRICTIVE = new Set(["unavailable", "max_duration", "no_intensity", "avoid_sport"]);
 /**
- * Was training interrupted recently? Illness overlapping the last `windowDays`, or pain that started within them.
- * A long-standing active niggle with no end date does not count as an interruption.
+ * Was training interrupted recently? Illness overlapping the window, or SIGNIFICANT pain (at stop severity, worsening,
+ * or restricting training) that started within it. Mild soreness is not an interruption.
  */
-export function interrupted(items: NotebookItem[], today: string, windowDays = 14): boolean {
-  const from = addDays(today, -windowDays);
+export function interrupted(items: NotebookItem[], today: string, opts: { windowDays: number; painStopSeverity: number }): boolean {
+  const from = addDays(today, -opts.windowDays);
   return items.some((i) => {
     const start = i.startsOn ?? datePart(i.createdAt);
-    if (i.subtype === "pain") return start >= from && start <= today;
+    if (i.subtype === "pain") {
+      const significant = (i.severity ?? 0) >= opts.painStopSeverity || i.trend === "worse" || i.effects.some((e) => RESTRICTIVE.has(e.type));
+      return significant && start >= from && start <= today;
+    }
     if (i.subtype !== "illness") return false;
     const end = i.endsOn ?? (i.status === "resolved" && i.resolvedAt ? datePart(i.resolvedAt) : today);
     return start <= today && end >= from;

@@ -1,6 +1,8 @@
 // apps/backend/agents/progression/progression.ts
 // Pure: the key-session progression ladder per energy system (soft targets for the coach; never overrides limits or readiness).
-import type { DayState } from "../../data/processors/adherence.js";
+// Target = best achieved work minutes in the window (median prescribed when nothing was measured) x step; a regress is one step
+// below what was achieved and cannot compound.
+import type { DayState, Reason } from "../../data/processors/adherence.js";
 
 export interface KeySession {
   date: string;
@@ -10,6 +12,7 @@ export interface KeySession {
   workMinPrescribed: number | null;
   workMinActual: number | null;
   rpe: number | null;
+  reason?: Reason | null;
 }
 export type LadderState = "advance" | "hold" | "regress" | "no_data";
 export interface LadderEntry {
@@ -24,6 +27,7 @@ export interface LadderEntry {
 export const ADVANCE_FACTOR = 1.12;
 export const REGRESS_FACTOR = 0.85;
 export const ADVANCE_RATIO = 0.7;
+export const REGRESS_MISSES = 2;
 export const ENERGY_CENTER_PCT: Record<string, number> = { tempo: 85, threshold: 97, vo2max: 112, anaerobic: 130 };
 const BAND = 3;
 const HARD_RPE = 9;
@@ -43,23 +47,44 @@ export function computeLadder(sessions: KeySession[], opts: { interrupted: boole
   const out: LadderEntry[] = [];
   for (const [system, list] of bySystem) {
     const prescribed = list.map((k) => k.workMinPrescribed).filter((m): m is number => m !== null && m > 0);
-    const base = prescribed.length ? median(prescribed) : null;
+    const done = list.filter((k) => DONE_STATES.includes(k.state));
+    // A done session with hard structure but no measurement (no power/FTP) is no evidence either way.
+    const measured = done.filter((k) => k.workMinPrescribed === null || k.workMinActual !== null);
+    const missed = list.filter((k) => k.state === "missed");
+    // Each session counts at most its prescribed work: an overshoot (race, extra surges) must not anchor the target.
+    const achieved = measured
+      .map((k) => (k.workMinActual !== null && k.workMinPrescribed !== null ? Math.min(k.workMinActual, k.workMinPrescribed) : k.workMinActual))
+      .filter((m): m is number => m !== null && m > 0);
+    // Anchor on what the athlete actually achieved, not on earlier targets: a lower prescription cannot feed back into the next one.
+    const base = achieved.length ? Math.max(...achieved) : prescribed.length ? median(prescribed) : null;
     const center = ENERGY_CENTER_PCT[system];
     const band: [number, number] | null = center ? [center - BAND, center + BAND] : null;
-    const failed = list.some((k) => k.state === "missed" || (k.rpe !== null && k.rpe >= HARD_RPE));
-    const asPrescribed = list.filter((k) => DONE_STATES.includes(k.state) && (k.workMinPrescribed === null || (k.workMinActual ?? 0) >= 0.9 * k.workMinPrescribed) && (k.rpe === null || k.rpe <= 8)).length;
-    const ratio = asPrescribed / list.length;
+    const tooHard = done.some((k) => k.rpe !== null && k.rpe >= HARD_RPE);
+    const regressWhy = tooHard
+      ? "a key session felt too hard (RPE 9+)"
+      : missed.some((k) => k.reason === "tired")
+        ? "a key session was missed because of fatigue"
+        : missed.length >= REGRESS_MISSES
+          ? `${missed.length} key sessions were missed`
+          : opts.interrupted
+            ? "an illness or injury interrupted training"
+            : null;
+    const asPrescribed = measured.filter((k) => (k.workMinPrescribed === null || (k.workMinActual ?? 0) >= 0.9 * k.workMinPrescribed) && (k.rpe === null || k.rpe <= 8)).length;
+    const judged = measured.length + missed.length;
     let state: LadderState;
     let reason: string;
-    if (failed || opts.interrupted) {
+    if (regressWhy) {
       state = "regress";
-      reason = failed ? "a key session was missed or felt too hard" : "an illness or injury interrupted training";
-    } else if (ratio >= ADVANCE_RATIO) {
+      reason = regressWhy;
+    } else if (judged === 0) {
+      state = "hold";
+      reason = "no measurable key session yet (no power data or very short reps)";
+    } else if (asPrescribed / judged >= ADVANCE_RATIO) {
       state = "advance";
-      reason = `${asPrescribed} of ${list.length} key sessions went as prescribed`;
+      reason = `${asPrescribed} of ${judged} key sessions went as prescribed`;
     } else {
       state = "hold";
-      reason = `only ${asPrescribed} of ${list.length} key sessions went as prescribed`;
+      reason = `only ${asPrescribed} of ${judged} key sessions went as prescribed`;
     }
     const factor = state === "advance" ? ADVANCE_FACTOR : state === "regress" ? REGRESS_FACTOR : 1;
     out.push({
