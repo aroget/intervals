@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { NotebookItem } from "../notebook/types.js";
-import { evaluatePhysio, maxTier, planRedFlagItem, redFlagFromItems, stopItem, type RedFlagThresholds, type WellnessPoint } from "./redFlags.js";
+import { acknowledgedFlag, evaluatePhysio, markersOn, maxTier, planRedFlagItem, redFlagFromItems, stopItem, type AckThresholds, type RedFlagThresholds, type WellnessPoint } from "./redFlags.js";
 
 const th: RedFlagThresholds = { rhrSoftDelta: 5, rhrSoftDays: 2, rhrHardDelta: 10, rhrHardDays: 3, hrvSoftSd: 1.5, hrvSoftDays: 5, softToHardDays: 7 };
 const TODAY = "2026-12-20";
@@ -108,5 +108,51 @@ describe("redFlagFromItems", () => {
     expect(redFlagFromItems([{ tags: ["injury"] }], TODAY)).toBe("none");
     expect(redFlagFromItems([{ tags: ["red_flag_soft"] }], TODAY)).toBe("soft");
     expect(redFlagFromItems([{ tags: ["red_flag_soft"] }, { tags: ["red_flag", "symptom"] }], TODAY)).toBe("hard");
+  });
+});
+
+describe("evaluatePhysio: partial rows", () => {
+  it("a today row without rhr/hrv (e.g. sleep synced first) anchors at yesterday instead of zeroing the run", () => {
+    expect(evaluatePhysio(series((a) => (a === 0 ? { rhr: null, hrv: null } : a <= 3 ? { rhr: 61 } : {})), TODAY, th).tier).toBe("hard");
+  });
+});
+
+describe("acknowledgedFlag", () => {
+  const ack: AckThresholds = { days: 3, rhrMarginBpm: 2, hrvMarginPct: 10 };
+  const flag = (o: Partial<NotebookItem> = {}): NotebookItem => ({
+    id: "11111111-1111-4111-8111-111111111111", athleteId: "a", kind: "health", summary: "x", startsOn: "2026-12-15", endsOn: null, status: "resolved",
+    resolvedAt: "2026-12-18T09:00:00Z", priority: 10, effects: [], tags: ["red_flag"], subtype: "other", severity: null, sport: null, trend: null, evidence: null,
+    source: "system", sourceThreadId: null, sourceMessageAt: null, createdAt: "2026-12-15T05:00:00Z", updatedAt: "2026-12-18T09:00:00Z", ...o,
+  });
+  const elevated = series((a) => (a <= 6 ? { rhr: 61 } : {}));
+  it("holds a physiological clear for ack.days while markers are not worse", () => {
+    expect(acknowledgedFlag([flag()], elevated, TODAY, ack, "UTC")).toBe(true); // cleared 12-18, today 12-20
+    expect(planRedFlagItem([flag()], "hard", TODAY, ["x"], { acknowledged: true })).toBeNull();
+  });
+  it("ends after ack.days, and with ack.days 0", () => {
+    expect(acknowledgedFlag([flag({ resolvedAt: "2026-12-16T09:00:00Z" })], elevated, TODAY, ack, "UTC")).toBe(false);
+    expect(acknowledgedFlag([flag()], elevated, TODAY, { ...ack, days: 0 }, "UTC")).toBe(false);
+  });
+  it("uses the athlete's local clear day, not the UTC date", () => {
+    // 23:30 UTC on 12-16 is already 12-17 in Berlin: still within 3 days of 12-20 there, but not in UTC.
+    const late = flag({ resolvedAt: "2026-12-16T23:30:00Z" });
+    expect(acknowledgedFlag([late], elevated, TODAY, ack, "UTC")).toBe(false);
+    expect(acknowledgedFlag([late], elevated, TODAY, ack, "Europe/Berlin")).toBe(true);
+  });
+  it("re-adds when markers got worse or are missing", () => {
+    const worse = series((a) => (a <= 6 ? { rhr: a === 0 ? 65 : 61 } : {}));
+    expect(acknowledgedFlag([flag()], worse, TODAY, ack, "UTC")).toBe(false);
+    const lowHrv = series((a) => (a <= 6 ? { rhr: 61, hrv: a === 0 ? 50 : 72 } : {}));
+    expect(acknowledgedFlag([flag()], lowHrv, TODAY, ack, "UTC")).toBe(false);
+    const gone = series((a) => (a <= 1 ? { rhr: null, hrv: null } : a <= 6 ? { rhr: 61 } : {}));
+    expect(acknowledgedFlag([flag()], gone, TODAY, ack, "UTC")).toBe(false);
+  });
+  it("never acknowledges a symptom stop, an active flag, or a non-system item", () => {
+    expect(acknowledgedFlag([flag({ tags: ["red_flag", "symptom"] })], elevated, TODAY, ack, "UTC")).toBe(false);
+    expect(acknowledgedFlag([flag({ status: "active", resolvedAt: null })], elevated, TODAY, ack, "UTC")).toBe(false);
+    expect(acknowledgedFlag([flag({ source: "chat" })], elevated, TODAY, ack, "UTC")).toBe(false);
+  });
+  it("markersOn falls back to yesterday when today has no markers", () => {
+    expect(markersOn(series((a) => (a === 0 ? { rhr: null, hrv: null } : {})), TODAY)).toEqual({ rhr: 50, hrv: 74 });
   });
 });

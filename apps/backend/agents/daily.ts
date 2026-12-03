@@ -226,7 +226,7 @@ export async function runDailyAnalysis(
 
   // ── Physiological red flags (best-effort, never throws; runs before the recovery LLM) ────────────────────
   // Writes the red-flag notebook item (if any) so later constraint composition sees it; the tier is kept for the decision trace.
-  const redFlag = await runPhysioRedFlags(athleteId, logs, today);
+  const redFlag = await runPhysioRedFlags(athleteId, logs, today, profile.timezone ?? "UTC");
 
   // ── Recovery Agent (skip if analysis already exists) ──────────────────────
   let recovery: RecoveryOutput;
@@ -453,7 +453,7 @@ export async function runDailyAnalysis(
     applied: ctx.applied,
     plannedSession: !!ctx.plannedRequest,
     adaptedReason: plan.reason,
-    redFlag: maxTier(redFlag.tier, ctx.redFlag),
+    redFlag: redFlag.acknowledged ? ctx.redFlag : maxTier(redFlag.tier, ctx.redFlag),
     model: MODEL,
   };
 
