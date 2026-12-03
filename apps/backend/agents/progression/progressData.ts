@@ -9,7 +9,6 @@ import {
   adherenceRates, classifyDay, commitProfile,
   type AdherenceAct, type AdherenceRx, type DayResult, type Reason,
 } from "../../data/processors/adherence.js";
-import { workMinutesAchieved } from "../../data/processors/sessionMatch.js";
 import { loadFtpTestSettings } from "../../settings/loadSettings.js";
 import { isMissingTableError } from "../../settings/missingTable.js";
 import { addDays, daysBetween } from "../../utils/dates.js";
@@ -21,14 +20,13 @@ import { evaluateFtpTrust, type FtpTrust } from "./ftpTrust.js";
 import { evaluateGap, type GapResult } from "./gapCheck.js";
 import { computeLadder, workMinutes, type KeySession, type LadderEntry } from "./progression.js";
 import { renderProgressContext } from "./progressContext.js";
-import { adherenceMemoKey, effectiveToday, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
+import { adherenceMemoKey, effectiveToday, forAdherence, interrupted, isAdherenceKeyOf, ladderWorkMinutes, MIN_ADHERENCE_EFFORT_SEC, MIN_LADDER_EFFORT_SEC, rxKey } from "./progressLogic.js";
 
 const WINDOW_DAYS = 90;
 const LADDER_DAYS = 28;
 const INTERRUPTION_DAYS = 14;
 const EFTP_DAYS = 60;
 const EFFORT_DAYS = 56;
-const MIN_ADHERENCE_EFFORT_SEC = 120;
 const MIN_FTP_EFFORT_MIN = 3.5;
 const BLOCK_DAYS = 28;
 const ID_BATCH = 10;
@@ -85,8 +83,8 @@ function memoised<T>(key: string, load: () => Promise<T>): Promise<T> {
   return value;
 }
 
-/** WORK intervals of at least 2 minutes with power, per activity. Filters server-side; pages if a batch hits the row cap. */
-async function loadEfforts(activityIds: string[]): Promise<Map<string, Effort[]>> {
+/** WORK intervals of at least `minSeconds` with power, per activity. Filters server-side; pages if a batch hits the row cap. */
+async function loadEfforts(activityIds: string[], minSeconds: number): Promise<Map<string, Effort[]>> {
   const out = new Map<string, Effort[]>();
   for (let i = 0; i < activityIds.length; i += ID_BATCH) {
     const ids = activityIds.slice(i, i + ID_BATCH);
@@ -96,7 +94,7 @@ async function loadEfforts(activityIds: string[]): Promise<Map<string, Effort[]>
         .select("activity_id, moving_time, average_watts")
         .in("activity_id", ids)
         .eq("interval_type", "WORK")
-        .gte("moving_time", MIN_ADHERENCE_EFFORT_SEC)
+        .gte("moving_time", minSeconds)
         .not("average_watts", "is", null)
         .order("activity_id")
         .range(offset, offset + PAGE - 1);
@@ -160,7 +158,7 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
       .gte("activity_date", from);
     if (error) throw new Error("activities");
     acts = (data ?? []) as ActRow[];
-    efforts = await loadEfforts(acts.map((a) => a.id)).catch((e) => {
+    efforts = await loadEfforts(acts.map((a) => a.id), MIN_LADDER_EFFORT_SEC).catch((e) => {
       console.warn("[progress] intervals unavailable:", errClass(e));
       bundle.incomplete.push("intervals");
       return efforts;
@@ -204,7 +202,7 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
     list.push({
       id: a.id, name: a.name ?? "", pairedEventId: a.paired_event_id, sport: a.sport ?? "", durationSecs: a.duration_secs ?? 0, tss: a.tss,
       intensityFactor: toFraction(a.intensity_factor),
-      efforts: (efforts.get(a.id) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts })),
+      efforts: forAdherence(efforts.get(a.id) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts })),
     });
     byDate.set(a.activity_date, list);
   }
@@ -265,7 +263,7 @@ async function loadFtpEvidence(athleteId: string, asOf: string): Promise<{ eftp:
     if (Number.isFinite(v) && v > 0) eftp.push({ date: a.activity_date, value: v });
   }
   const effortActs = bike.filter((a) => a.activity_date >= effortFrom);
-  const efforts = await loadEfforts(effortActs.map((a) => a.id)).catch((e) => {
+  const efforts = await loadEfforts(effortActs.map((a) => a.id), MIN_ADHERENCE_EFFORT_SEC).catch((e) => {
     console.warn("[progress] intervals unavailable:", errClass(e));
     return new Map<string, Effort[]>();
   });
@@ -332,7 +330,7 @@ export async function loadProgressInputs(athleteId: string, asOf: string, opts: 
         keys.push({
           date: r.date, energySystem: rx.energySystem, sport: r.sport, state: r.state,
           workMinPrescribed: workPrescribed > 0 ? workPrescribed : null,
-          workMinActual: act ? (workMinutesAchieved(rx.phases, actualEfforts, ftp) ?? null) : null,
+          workMinActual: act ? ladderWorkMinutes(rx.phases, actualEfforts, ftp) : null,
           rpe: act ? (act.rpe ?? act.session_rpe ?? null) : null,
           reason: r.reason,
         });

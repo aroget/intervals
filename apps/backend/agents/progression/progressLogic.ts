@@ -2,6 +2,7 @@
 // Pure helpers for progressData.ts (kept apart so they can be unit-tested without the DB client).
 import { addDays } from "../../utils/dates.js";
 import type { NotebookItem } from "../notebook/types.js";
+import { workMinutesAchieved } from "../../data/processors/sessionMatch.js";
 
 const datePart = (s: string) => s.slice(0, 10);
 
@@ -38,3 +39,13 @@ export function interrupted(items: NotebookItem[], today: string, opts: { window
 
 export const adherenceMemoKey = (athleteId: string, asOf: string, from: string) => `adh|${athleteId}|${asOf}|${from}`;
 export const isAdherenceKeyOf = (key: string, athleteId: string) => key.startsWith(`adh|${athleteId}|`);
+
+export const MIN_LADDER_EFFORT_SEC = 20;
+export const MIN_ADHERENCE_EFFORT_SEC = 120;
+/** Session matching and the FTP check use only efforts of at least 2 minutes (as before). */
+export const forAdherence = <T extends { seconds: number }>(efforts: T[]): T[] => efforts.filter((e) => e.seconds >= MIN_ADHERENCE_EFFORT_SEC);
+/** Work minutes for the ladder; null = unmeasured (no power efforts or no FTP), which the ladder treats as no evidence. */
+export function ladderWorkMinutes(phases: { label: string; durationMin: number; intensityPct: number }[], efforts: { minutes: number; watts: number }[], ftp: number | null): number | null {
+  if (ftp === null || efforts.length === 0) return null;
+  return workMinutesAchieved(phases, efforts, ftp);
+}

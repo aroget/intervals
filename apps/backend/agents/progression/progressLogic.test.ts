@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { adherenceMemoKey, effectiveToday, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
+import { adherenceMemoKey, effectiveToday, forAdherence, ladderWorkMinutes, interrupted, isAdherenceKeyOf, rxKey } from "./progressLogic.js";
 import type { NotebookItem } from "../notebook/types.js";
 
 const item = (o: Partial<NotebookItem>) => ({ subtype: "illness", status: "active", startsOn: null, endsOn: null, createdAt: "2027-01-01T08:00:00Z", resolvedAt: null, severity: null, trend: null, effects: [], ...o }) as NotebookItem;
@@ -67,5 +67,18 @@ describe("interrupted (pain significance)", () => {
   });
   it("pain with unknown severity counts as significant (stricter reading)", () => {
     expect(interrupted([item({ subtype: "pain", severity: null, startsOn: "2026-11-28" })], "2026-12-02", { windowDays: 14, painStopSeverity: 4 })).toBe(true);
+  });
+});
+
+describe("B3 short reps", () => {
+  it("keeps short reps for the ladder but not for adherence matching", () => {
+    const e = [{ minutes: 1, watts: 400, seconds: 60 }, { minutes: 4, watts: 300, seconds: 240 }];
+    expect(forAdherence(e)).toEqual([e[1]]);
+  });
+  it("ladder work is null (unmeasured) without efforts or FTP, and counts 1-min reps", () => {
+    const phases = [{ label: "Main Set", durationMin: 1, intensityPct: 120 }];
+    expect(ladderWorkMinutes(phases, [], 250)).toBeNull();
+    expect(ladderWorkMinutes(phases, [{ minutes: 1, watts: 300 }], null)).toBeNull();
+    expect(ladderWorkMinutes(phases, Array.from({ length: 6 }, () => ({ minutes: 1, watts: 300 })), 250)).toBe(6);
   });
 });
