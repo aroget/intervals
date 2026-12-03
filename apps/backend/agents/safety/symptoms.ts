@@ -14,7 +14,7 @@ const STOP = [
   /pain (in|down) (my )?(left )?arm/i, /\bleft arm (?:hurts?|hurting|aches?|ached|is numb|went numb|feels numb|is tingling)/i, /\bjaw pain\b/i,
   // consciousness (collapsing onto the sofa/couch after a session is tiredness, not syncope: see scan)
   /\b(faint(ed|ing)?|passed out|blacked out)\b/i, /\bblack(ed)? ?out\b/i, /\bblackout\b/i,
-  /\bcollaps\w*\b/i, /\bunconscious\b/i, /lost consciousness/i, /\bpass(ing)? out\b/i,
+  /\bcollaps\w*\b/i, /\bunconscious\b/i, /\blips? (?:(?:went|turned) )?blue/i, /cough\w* (?:up )?blood/i, /throat (?:closed|closing|swelling)/i, /heart (?:felt |is |was )?irregular/i, /(?:can'?t|cannot) get my breath/i, /lost consciousness/i, /\bpass(ing)? out\b/i,
   // heart
   /palpitations?/i, /heart (was |is |has been )?(racing|pounding) (at rest|while resting|when resting)/i, /heart (was |is |has been )?(skipping|fluttering)/i, /irregular heartbeat/i, /skipped beats?/i,
   // breathing
@@ -111,14 +111,26 @@ function scan(text: string, patterns: RegExp[]): Hit[] {
   return hits;
 }
 
+// ALLOW-LIST for the exertion downgrade: the whole message is one short sentence that says nothing but the symptom
+// and the in-effort frame, and no veto fires anywhere in the message. Anything else stays a stop.
+const FRAME_WORDS = new Set("on during in at beim während the my last one it was were i really very a bit mein das der die ein war".split(" "));
+function pureExertion(t: string, phrase: string): boolean {
+  if (/[.!?\n]\s*\S/.test(t) || /,/.test(t)) return false;
+  if (t.split(/\s+/).filter(Boolean).length > 12) return false;
+  if (AFTER_CUE.test(t) || RECENT.test(t) || AT_REST.test(t) || RED_QUALIFIER.test(t) || NON_EXERTION.test(t)) return false;
+  const rest = t.toLowerCase().replace(phrase.toLowerCase(), " ").replace(new RegExp(EXERTION.source, "gi"), " ");
+  const words = rest.match(/[\p{L}\d']+/gu) ?? [];
+  return words.every((w) => FRAME_WORDS.has(w));
+}
+
 export function detectSymptoms(text: string): { level: SymptomLevel; matched: string | null } {
   const t = normalise(text);
   if (!t) return { level: null, matched: null };
-  const stops = [...scan(t, STOP), ...scan(t, EXERTIONAL).filter((h) => !h.exertional)].filter((h) => !h.negated);
+  const stops = [...scan(t, STOP), ...scan(t, EXERTIONAL).filter((h) => !(h.exertional && pureExertion(t, h.phrase)))].filter((h) => !h.negated);
   const live = stops.find((h) => !h.past);
   if (live) return { level: "stop", matched: live.phrase.toLowerCase() };
   if (stops.length) return { level: "checkin", matched: stops[0].phrase.toLowerCase() };
-  const soft = [...scan(t, EXERTIONAL).filter((h) => h.exertional), ...scan(t, CHECKIN)].find((h) => !h.negated);
+  const soft = [...scan(t, EXERTIONAL).filter((h) => h.exertional && pureExertion(t, h.phrase)), ...scan(t, CHECKIN)].find((h) => !h.negated);
   if (soft) return { level: "checkin", matched: soft.phrase.toLowerCase() };
   return { level: null, matched: null };
 }

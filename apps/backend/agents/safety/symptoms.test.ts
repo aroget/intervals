@@ -129,4 +129,14 @@ describe("detectSymptoms", () => {
     for (const x of ["I collapsed on the couch and couldn't get up", "I collapsed onto the sofa after the intervals, could not move my arm", "Didn't faint. Nearly did."]) expect(detectSymptoms(x).level, x).toBe("stop");
     expect(detectSymptoms("I collapsed on the sofa after the long ride").level).toBeNull();
   });
+  it("fix round 3: the exertion downgrade is an allow-list (one short sentence, symptom + frame only)", () => {
+    for (const x of ["the last interval was hard to breathe", "could barely breathe on the last sprint", "mein Herz hat beim Sprint gerast", "mein Herz hat während des Sprints gerast", "hard to breathe on the last interval"]) expect(detectSymptoms(x).level, x).toBe("checkin");
+    for (const x of ["hard to breathe on the last interval and it hasn't eased", "hard to breathe on the last interval and it keeps coming back", "hard to breathe on the last interval and currently too",
+      "hard to breathe on the last interval, ongoing", "hard to breathe during my intervals and it's lingering", "hard to breathe during the intervals and it won't settle",
+      "hard to breathe in my intervals and the rest of the day", "the last interval was hard to breathe, and it continues", "hard to breathe on the last interval until I got home",
+      "it's hard to breathe on my intervals lately", "beim Intervall Herz hat gerast und es geht nicht weg", "hard to breathe on the last interval and my lips went blue",
+      "hard to breathe on the last interval and I coughed up blood", "hard to breathe on the last interval and my throat closed up", "hard to breathe during the intervals and my heart felt irregular",
+      "hard to breathe during the intervals and I can't get my breath back", "On the last interval it was hard to breathe. It's still going on.", "On the last interval it was hard to breathe.\nStill is.",
+      "Did the intervals. Hard to breathe on the last one, and continuing at home."]) expect(detectSymptoms(x).level, x).toBe("stop");
+  });
 });
