@@ -113,4 +113,20 @@ describe("detectSymptoms", () => {
       "never had chest pain so strong", "I never had chest pain until this week"]) expect(detectSymptoms(x).level, x).toBe("stop");
     expect(detectSymptoms("Mein Herz hat während des Sprints gerast").level).toBe("checkin");
   });
+  it("fix round 2: the downgrade needs an in-effort frame and no after/persistence cue", () => {
+    for (const x of ["hard to breathe two hours after the intervals", "hard to breathe an hour after the intervals", "hard to breathe the whole evening after the intervals",
+      "hard to breathe after the intervals and it is not going away", "hard to breathe after the intervals, lasted all evening", "hard to breathe after sprints at 3am",
+      "hard to breathe at work after Tuesday's intervals", "Herz raste noch Stunden nach dem Intervall"]) expect(detectSymptoms(x).level, x).toBe("stop");
+    expect(detectSymptoms("it was hard to breathe on the last interval").level).toBe("checkin");
+  });
+  it("fix round 2: alarm words keep the stop", () => {
+    for (const x of ["hard to breathe after the intervals, I'm worried", "hard to breathe after the intervals and chest felt weird", "hard to breathe on the hill repeats, worst ever"]) expect(detectSymptoms(x).level, x).toBe("stop");
+  });
+  it("fix round 2: rests, steps and bed are not exertion", () => {
+    for (const x of ["hard to breathe in the rests between intervals", "hard to breathe between intervals", "hard to breathe climbing the steps", "hard to breathe climbing into bed"]) expect(detectSymptoms(x).level, x).toBe("stop");
+  });
+  it("fix round 2: collapse on furniture with serious signs, and a nearly in the next sentence", () => {
+    for (const x of ["I collapsed on the couch and couldn't get up", "I collapsed onto the sofa after the intervals, could not move my arm", "Didn't faint. Nearly did."]) expect(detectSymptoms(x).level, x).toBe("stop");
+    expect(detectSymptoms("I collapsed on the sofa after the long ride").level).toBeNull();
+  });
 });

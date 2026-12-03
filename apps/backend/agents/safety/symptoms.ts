@@ -29,11 +29,14 @@ const STOP = [
 // OWNER DECISION (Ruling 2): breathlessness / a racing heart right after a named hard bout is a check-in, not a stop.
 // Narrow on purpose: any rest/recency marker or red-flag qualifier in the sentence keeps the stop.
 const EXERTIONAL = [/(hard|difficult) (to )?breath(e|ing)/i, /(?:could|couldn'?t) barely breathe/i, /herz (?:raste|hat(?: [a-zäöüß]+){0,5} gerast)/i];
-const EXERTION = /\b(?:intervals?|reps?|repeats?|sprints?|sprinting|climb\w*|threshold|vo2\w*|all[- ]out|last (?:one|set|km|mile|lap)|intervall\w*|sprint\w*|berg\w*|anstieg\w*|vollgas)\b/i;
-const AT_REST = /\b(?:sofa|couch|at rest|resting|while (?:sitting|lying|resting)|in bed|lying down|sitting|last night|at night|asleep|in ruhe|im liegen|im sitzen|nachts)\b/i;
-const RED_QUALIFIER = /\b(?:even|easy|worse|never|like this|so bad|schlimmer|sogar|leicht\w*|gentle|slow|low[- ]pace|zone 2|z2|scary|scared|frightening|really bad|wheez\w*|panic\w*)\b/i;
+const EXERTION = /\b(?:intervals?|reps?|repeats?|sprints?|sprinting|(?:the|last) climb|hill repeats|climb repeats|bergauf|threshold|vo2\w*|all[- ]out|last (?:one|set|km|mile|lap)|intervall\w*|sprint\w*|berg\w*|anstieg\w*|vollgas)\b/i;
+// STRUCTURAL gate (Ruling 2): the downgrade needs an in-effort frame ("on/during/at the last interval", "beim Sprint") and NO after/persistence cue.
+const IN_EFFORT = /\bthe last (?:interval|rep|set|sprint|km|mile|lap|one)\b|\b(?:on|during|in|at) (?:the |my |a |our )?(?:last |final |\w+ )?(?:intervals?|reps?|repeats?|sets?|sprints?|climb|threshold|vo2\w*|km|mile|lap)\b|\b(?:beim|während|im)\b[^.!?]{0,25}(?:sprint|intervall|berg|anstieg)/i;
+const AFTER_CUE = /\b(?:after|afterwards|later|since|following|lasted|whole|all (?:evening|day|night)|still|not going away|won'?t go away|persist\w*|hours?|minutes?|stunden?|stundenlang|noch|nach|seit|danach|jetzt|now|at \d+ ?(?:am|pm)|\d ?(?:am|pm))\b/i;
+const AT_REST = /\b(?:(?:in|into|onto|on) (?:the |my )?bed|sofa|couch|at rest|resting|while (?:sitting|lying|resting)|in bed|lying down|sitting|last night|at night|asleep|in ruhe|im liegen|im sitzen|nachts)\b/i;
+const RED_QUALIFIER = /\b(?:even|easy|worse|never|like this|so bad|schlimmer|sogar|leicht\w*|gentle|slow|low[- ]pace|zone 2|z2|scary|scared|frightening|really bad|wheez\w*|panic\w*|worried|worry|weird|odd|strange|worst|terrifying|unusual|komisch|seltsam|besorgt|angst)\b/i;
 // Not a hard bout: warm-up / cool-down / recovery, stairs, walking, climbing gym, gentle effort.
-const NON_EXERTION = /\b(?:warm-?up|cool-?down|recovery|rest between|stairs?|treppe\w*|walking|climbing gym|gentle)\b/i;
+const NON_EXERTION = /\b(?:warm-?up|cool-?down|recovery|rests? between|between (?:the )?intervals?|steps?|stairs?|treppe\w*|walking|climbing gym|gentle)\b/i;
 const CHECKIN = [/heart (was |is |has been )?(racing|pounding)/i, /shortness of breath/i, /kreislauf(?!training)\w*/i, /\bdizz(y|iness)\b/i, /short of breath/i, /breathless/i, /light-?headed/i, /schwindel\w*/i, /schwindlig/i, /atemlos/i];
 
 // A negator must sit right before the phrase (<= 12 chars), and the window is cut at a contrast word or comma.
@@ -45,6 +48,8 @@ const BARE_NEG = /(?:^|[^\p{L}])(didn'?t|did not|haven'?t|have not|hasn'?t|has n
 // Bare negators only negate a verb-form phrase (faint, collapsed, ohnmächtig), never a noun phrase (chest pain, Brustschmerzen), and not before "..., but nearly".
 const VERB_FORM = /^(?:faint|passed out|blacked out|black(?:ed)? ?out|collaps|pass(?:ing)? out|ohnm|kollabiert|zusammengebrochen|bewusstlos|lost consciousness|unconscious)/i;
 const BUT_AFTER = /^\s*[,;]?\s*(?:but|aber|nearly|almost|fast|beinahe|however)\b/i;
+const NEXT_NEARLY = /^[\s.!?]*(?:nearly|almost|beinahe|fast|but|aber)\b/i;
+const COLLAPSE_SERIOUS = /(?:couldn'?t|could not|can'?t|unable to) (?:get up|move|stand|speak)|numb|tingling|\barm\b|chest|dizz\w*|vomit\w*/i;
 // "never had chest pain like this (before)" reports a NEW symptom: a never/nie negation is void with a novelty marker.
 const NOVELTY_AFTER = /\b(?:like (?:this|that|it|today|now)|before|this bad|so bad|until (?:now|today)|bis (?:jetzt|heute)|wie (?:jetzt|heute|diesmal|gerade)|so (?:strong|bad|intense)|until this|now i do|jetzt schon|zuvor)\b/i;
 const NOVELTY_BETWEEN = /\b(?:so|solche\w*|such|this|that)\b/i;
@@ -58,7 +63,7 @@ function normalise(text: string): string {
   return (text ?? "").replace(/[’‘´]/g, "'").normalize("NFC").trim();
 }
 
-function negator(before: string, phrase: string, after: string): { word: string; tail: string } | null {
+function negator(before: string, phrase: string, after: string, next: string): { word: string; tail: string } | null {
   let win = before;
   let cut = -1;
   let m: RegExpExecArray | null;
@@ -66,7 +71,7 @@ function negator(before: string, phrase: string, after: string): { word: string;
   while ((m = WINDOW_CUT.exec(win))) cut = m.index + m[0].length;
   if (cut >= 0) win = win.slice(cut);
   let hit = NEGATION.exec(win);
-  if (!hit && VERB_FORM.test(phrase) && !BUT_AFTER.test(after)) hit = BARE_NEG.exec(win);
+  if (!hit && VERB_FORM.test(phrase) && !BUT_AFTER.test(after) && !NEXT_NEARLY.test(next)) hit = BARE_NEG.exec(win);
   if (!hit) return null;
   const word = hit[1].toLowerCase();
   const tail = win.slice(win.toLowerCase().lastIndexOf(word) + word.length);
@@ -92,14 +97,14 @@ function scan(text: string, patterns: RegExp[]): Hit[] {
       const end = ends.length ? Math.min(...ends) : text.length;
       const sentence = text.slice(start, end);
       const after = text.slice(idx + m[0].length, end);
-      if (/^collaps/i.test(m[0]) && /^ (?:on|onto|into|in) (?:the |my |our )?(?:sofa|couch)\b/i.test(after) && !RECENT.test(sentence) && !/unconscious|bewusstlos/i.test(sentence)) continue;
-      const neg = negator(text.slice(Math.max(start, idx - 40), idx), m[0], after);
+      if (/^collaps/i.test(m[0]) && /^ (?:on|onto|into|in) (?:the |my |our )?(?:sofa|couch)\b/i.test(after) && !RECENT.test(sentence) && !/unconscious|bewusstlos/i.test(sentence) && !COLLAPSE_SERIOUS.test(sentence)) continue;
+      const neg = negator(text.slice(Math.max(start, idx - 40), idx), m[0], after, text.slice(end, end + 26));
       const novel = !!neg && /^(?:never|nie)$/.test(neg.word) && (NOVELTY_AFTER.test(after) || NOVELTY_BETWEEN.test(neg.tail));
       hits.push({
         phrase: m[0],
         negated: !!neg && !novel,
         past: DISTANT.test(sentence) && !RECENT.test(sentence),
-        exertional: EXERTION.test(sentence) && !NON_EXERTION.test(sentence) && !AT_REST.test(sentence) && !RECENT.test(sentence) && !RED_QUALIFIER.test(sentence),
+        exertional: EXERTION.test(sentence) && IN_EFFORT.test(sentence) && !AFTER_CUE.test(sentence) && !NON_EXERTION.test(sentence) && !AT_REST.test(sentence) && !RECENT.test(sentence) && !RED_QUALIFIER.test(sentence),
       });
     }
   }
