@@ -1,6 +1,6 @@
 // apps/backend/agents/notebook/ops.test.ts
 import { describe, it, expect } from "vitest";
-import { planNotebookOps, expiredItemIds, evidenceTiedToItem, isHealthLike, type OpsContext } from "./ops.js";
+import { planNotebookOps, expiredItemIds, evidenceTiedToItem, isHealthLike, isLoosening, type OpsContext } from "./ops.js";
 import type { NotebookItem } from "./types.js";
 
 const ID1 = "11111111-1111-4111-8111-111111111111";
@@ -249,10 +249,21 @@ describe("evidenceTiedToItem / isHealthLike", () => {
   const base = { summary: "Left knee pain", tags: ["running"], sport: "run" as const, subtype: "pain" as const };
   it("matches on a shared content word, ignoring stopwords and short words", () => {
     expect(evidenceTiedToItem("my knee is fine now", base)).toBe(true);
-    expect(evidenceTiedToItem("running feels normal again", base)).toBe(true);
     expect(evidenceTiedToItem("the and with that this", base)).toBe(false);
     expect(evidenceTiedToItem("I feel great today", base)).toBe(false);
     expect(evidenceTiedToItem(null, base)).toBe(false);
+  });
+  it("generic words (subtype, sport, side, pain/fine) never tie a quote to an item", () => {
+    expect(evidenceTiedToItem("no pain in my shoulder today", base)).toBe(false);
+    expect(evidenceTiedToItem("my left shoulder is fine", base)).toBe(false);
+    expect(evidenceTiedToItem("running feels normal again", base)).toBe(false);
+    expect(evidenceTiedToItem("running feels normal again", base, { strict: false })).toBe(true);
+    expect(evidenceTiedToItem("no pain in my knee today", base)).toBe(true);
+    expect(evidenceTiedToItem("Kein Schmerz mehr im Knie", { ...base, summary: "Schmerzen im Knie" })).toBe(true);
+  });
+  it("an item with no specific word cannot be relaxed by a quote", () => {
+    expect(evidenceTiedToItem("not sick anymore, illness is over", { summary: "Sick", tags: ["illness"], sport: null, subtype: "illness" })).toBe(false);
+    expect(evidenceTiedToItem("The fever is gone", { summary: "Flu with fever", tags: ["illness"], sport: null, subtype: "illness" })).toBe(true);
   });
   it("detects health-like items", () => {
     expect(isHealthLike({ kind: "health" })).toBe(true);
@@ -287,5 +298,26 @@ describe("planNotebookOps: system red-flag items (system_protected)", () => {
     for (const actor of ["athlete_ui", "system"] as const) {
       expect(planNotebookOps([flag], [{ op: "resolve", id: ID1 }], { ...ctx, actor }).changes[0]?.change).toMatchObject({ type: "resolve", id: ID1 });
     }
+  });
+});
+
+describe("A5 evidence strictness in the planner", () => {
+  const knee = () => item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, sport: "run", startsOn: "2026-11-29", endsOn: null });
+  it("does not resolve knee pain from a quote about the shoulder (R2-2)", () => {
+    const r = planNotebookOps([knee()], [{ op: "resolve", id: ID1, evidence: "no pain in my shoulder today" }], { ...ctx, athleteMessages: ["no pain in my shoulder today"] });
+    expect(r.rejected[0]?.reason).toBe("evidence_required");
+  });
+  it("a tightening patch keeps the old tie: 'the pain is worse now' marks the knee worse", () => {
+    const msgs = { ...ctx, athleteMessages: ["the pain is worse now", "the pain is better now", "the knee is better now"] };
+    expect(planNotebookOps([knee()], [{ op: "update", id: ID1, patch: { trend: "worse", evidence: "the pain is worse now" } }], msgs).rejected).toEqual([]);
+    expect(planNotebookOps([knee()], [{ op: "update", id: ID1, patch: { severity: 2, evidence: "the pain is better now" } }], msgs).rejected[0]?.reason).toBe("evidence_required");
+    expect(planNotebookOps([knee()], [{ op: "update", id: ID1, patch: { severity: 2, evidence: "the knee is better now" } }], msgs).rejected).toEqual([]);
+  });
+  it("isLoosening classifies patches", () => {
+    const k = item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, trend: "worse", startsOn: "2026-11-29", endsOn: null, effects: [{ type: "no_intensity", levels: ["moderate", "hard"] }], tags: ["knee"] });
+    for (const p of [{ severity: 3 }, { trend: "same" as const }, { endsOn: "2026-12-05" }, { startsOn: "2026-12-03" }, { effects: [] }, { tags: [] }, { summary: "Knee niggle" }])
+      expect(isLoosening(k, p), JSON.stringify(p)).toBe(true);
+    for (const p of [{ severity: 8 }, { trend: "worse" as const }, { effects: [...k.effects, { type: "avoid_sport" as const, sports: ["run" as const] }] }, { tags: ["knee", "acute"] }, { startsOn: "2026-11-20" }])
+      expect(isLoosening(k, p), JSON.stringify(p)).toBe(false);
   });
 });

@@ -66,20 +66,54 @@ const STOPWORDS = new Set(
 );
 const contentWords = (s: string) => new Set(normText(s).split(" ").filter((w) => w.length >= 3 && !STOPWORDS.has(w)));
 
-/** The quote must be about this item: it shares at least one content word with the item's own text. */
+// Words that name a category, a sport, a side or a general state, not a specific complaint (EN + DE). They cannot tie a quote
+// to an item on their own: "no pain in my shoulder" must not resolve "Left knee pain".
+const GENERIC = new Set(
+  ("pain pains painful hurt hurts hurting sore soreness ache aches aching injury injured illness ill sick sickness health healthy " +
+    "better worse fine good great okay normal again gone left right both " +
+    "run runs running ran bike biking ride rides riding cycling swim swimming swam strength training train trained workout workouts session sessions other " +
+    "constraint event intent preference travel work family equipment weather cycle " +
+    "schmerz schmerzen weh krank verletzt verletzung gesund besser schlechter gut wieder links rechts laufen lauf radfahren rad schwimmen")
+    .split(" "),
+);
+const identityWords = (s: string) => new Set([...contentWords(s)].filter((w) => !GENERIC.has(w)));
+
+/**
+ * The quote must be about this item. Strict (resolve / loosening): it shares a specific (non-generic) word with the item.
+ * Non-strict (tightening-only patches): any shared content word, as before.
+ */
 export function evidenceTiedToItem(
   evidence: string | null | undefined,
   item: Pick<NotebookItem, "summary" | "tags" | "sport" | "subtype">,
+  opts: { strict?: boolean } = {},
 ): boolean {
   if (!evidence) return false;
-  const have = contentWords([item.summary, item.tags.join(" "), item.sport ?? "", item.subtype ?? ""].join(" "));
-  for (const w of contentWords(evidence)) if (have.has(w)) return true;
+  const words = opts.strict === false ? contentWords : identityWords;
+  const have = words([item.summary, item.tags.join(" "), item.sport ?? "", item.subtype ?? ""].join(" "));
+  if (have.size === 0) return false; // nothing specific to tie a quote to: only the athlete (notebook page) can relax it
+  for (const w of words(evidence)) if (have.has(w)) return true;
   return false;
 }
 
-/** A quote that really is in an athlete message AND is about the item. */
-const evidenceOk = (evidence: string | null | undefined, messages: string[], item: NotebookItem) =>
-  evidenceQuoted(evidence, messages) && evidenceTiedToItem(evidence, item);
+const effKey = (e: unknown) => JSON.stringify(e);
+/** Does this patch relax the item in any way? (Anything not provably tightening counts as loosening.) */
+export function isLoosening(original: NotebookItem, patch: NotebookItemPatch): boolean {
+  if (patch.severity !== undefined && (patch.severity ?? 0) < (original.severity ?? 0)) return true;
+  if (patch.trend !== undefined && original.trend === "worse" && patch.trend !== "worse") return true;
+  if (patch.endsOn !== undefined && patch.endsOn !== null && (original.endsOn === null || patch.endsOn < original.endsOn)) return true;
+  if (patch.startsOn !== undefined && patch.startsOn !== null && original.startsOn !== patch.startsOn && (original.startsOn === null || patch.startsOn > original.startsOn)) return true;
+  if (patch.effects !== undefined) {
+    const kept = new Set(patch.effects.map(effKey));
+    if (original.effects.some((e) => !kept.has(effKey(e)))) return true;
+  }
+  if (patch.tags !== undefined && original.tags.some((t) => !patch.tags!.includes(t))) return true;
+  if (patch.summary !== undefined && patch.summary !== original.summary) return true;
+  return false;
+}
+
+/** A quote that really is in an athlete message AND is about the item (strict identity-word tie unless the patch only tightens). */
+const evidenceOk = (evidence: string | null | undefined, messages: string[], item: NotebookItem, strict = true) =>
+  evidenceQuoted(evidence, messages) && evidenceTiedToItem(evidence, item, { strict });
 
 const RESTRICTIVE_EFFECTS = new Set(["unavailable", "max_duration", "no_intensity", "avoid_sport"]);
 
@@ -189,7 +223,7 @@ export function planNotebookOps(
           patch.endsOn !== undefined ||
           (patch.startsOn !== undefined && patch.startsOn !== target.startsOn) ||
           (patch.severity !== undefined && (patch.severity ?? 0) < gateSeverity);
-        if (touchesSafety && !evidenceOk(patch.evidence, ctx.athleteMessages, original)) {
+        if (touchesSafety && !evidenceOk(patch.evidence, ctx.athleteMessages, original, isLoosening(original, patch))) {
           rejected.push({ index, reason: "evidence_required" });
           return;
         }
