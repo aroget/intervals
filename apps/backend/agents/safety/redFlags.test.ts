@@ -117,6 +117,15 @@ describe("evaluatePhysio: partial rows", () => {
   });
 });
 
+describe("evaluatePhysio: per-marker anchor", () => {
+  it("today row with only hrv still lets the rhr run ending yesterday reach hard", () => {
+    expect(evaluatePhysio(series((a) => (a === 0 ? { rhr: null, hrv: 70 } : a <= 3 ? { rhr: 61 } : {})), TODAY, th).tier).toBe("hard");
+  });
+  it("today row with only rhr still lets the hrv run ending yesterday reach soft", () => {
+    expect(evaluatePhysio(series((a) => (a === 0 ? { rhr: 50, hrv: null } : a <= 5 ? { hrv: 60 } : {})), TODAY, th).tier).toBe("soft");
+  });
+});
+
 describe("acknowledgedFlag", () => {
   const ack: AckThresholds = { days: 3, rhrMarginBpm: 2, hrvMarginPct: 10 };
   const flag = (o: Partial<NotebookItem> = {}): NotebookItem => ({
@@ -151,6 +160,23 @@ describe("acknowledgedFlag", () => {
     expect(acknowledgedFlag([flag({ tags: ["red_flag", "symptom"] })], elevated, TODAY, ack, "UTC")).toBe(false);
     expect(acknowledgedFlag([flag({ status: "active", resolvedAt: null })], elevated, TODAY, ack, "UTC")).toBe(false);
     expect(acknowledgedFlag([flag({ source: "chat" })], elevated, TODAY, ack, "UTC")).toBe(false);
+  });
+  it("boundaries: exactly +2 bpm and exactly -10% hrv are acknowledged", () => {
+    const edge = series((a) => (a <= 6 ? { rhr: a === 0 ? 63 : 61, hrv: a === 0 ? 63 : 70 } : {}));
+    // clear day 12-18 (a=2): rhr 61 hrv 70 (a=2 even => 70 overridden)
+    expect(acknowledgedFlag([flag()], edge, TODAY, ack, "UTC")).toBe(true);
+  });
+  it("a marker missing today but present on the clear day is not comparable", () => {
+    const noHrvToday = series((a) => (a <= 6 ? { rhr: 61, ...(a <= 1 ? { hrv: null } : {}) } : {}));
+    expect(acknowledgedFlag([flag()], noHrvToday, TODAY, ack, "UTC")).toBe(false);
+  });
+  it("a marker absent on the clear day is ignored (rhr-only athlete)", () => {
+    const rhrOnly = series((a) => (a <= 6 ? { rhr: 61, hrv: null } : {}));
+    expect(acknowledgedFlag([flag()], rhrOnly, TODAY, ack, "UTC")).toBe(true);
+  });
+  it("a clear dated after today, or a soft item, is not a clear source", () => {
+    expect(acknowledgedFlag([flag({ resolvedAt: "2026-12-22T09:00:00Z" })], elevated, TODAY, ack, "UTC")).toBe(false);
+    expect(acknowledgedFlag([flag({ tags: ["red_flag_soft"] })], elevated, TODAY, ack, "UTC")).toBe(false);
   });
   it("markersOn falls back to yesterday when today has no markers", () => {
     expect(markersOn(series((a) => (a === 0 ? { rhr: null, hrv: null } : {})), TODAY)).toEqual({ rhr: 50, hrv: 74 });

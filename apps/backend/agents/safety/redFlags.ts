@@ -46,7 +46,11 @@ export function evaluatePhysio(points: WellnessPoint[], today: string, th: RedFl
   const hrvSd = hrvOk ? sd(hrvVals) : 0;
 
   // A missing or marker-less row for today (sync lag, e.g. sleep arrived first) must not zero every run: anchor at today if it has rhr/hrv, else at yesterday.
-  const anchor = hasMarkers(byDate.get(today)) ? today : addDays(today, -1);
+  // Each marker anchors independently: a today row with only hrv must not hide an rhr run ending yesterday (and vice versa).
+  const yesterday = addDays(today, -1);
+  const rhrAnchor = byDate.get(today)?.rhr != null ? today : yesterday;
+  const hrvAnchor = byDate.get(today)?.hrv != null ? today : yesterday;
+  const anyAnchor = hasMarkers(byDate.get(today)) ? today : yesterday;
   const flags = (date: string) => {
     const p = byDate.get(date);
     const rhrDelta = rhrOk && p?.rhr != null ? p.rhr - rhrMean : null;
@@ -56,15 +60,16 @@ export function evaluatePhysio(points: WellnessPoint[], today: string, th: RedFl
       hrvLow: hrvOk && hrvSd > 0 && p?.hrv != null && p.hrv < hrvMean - th.hrvSoftSd * hrvSd,
     };
   };
-  const run = (pred: (f: ReturnType<typeof flags>) => boolean): number => {
+  const run = (anchor: string, pred: (f: ReturnType<typeof flags>) => boolean): number => {
     let n = 0;
     for (let d = anchor; n < 60 && pred(flags(d)); d = addDays(d, -1)) n++;
     return n;
   };
-  const rhrSoftRun = run((f) => f.rhrSoft);
-  const rhrHardRun = run((f) => f.rhrHard);
-  const hrvRun = run((f) => f.hrvLow);
-  const anyRun = run((f) => f.rhrSoft || f.hrvLow);
+  const rhrSoftRun = run(rhrAnchor, (f) => f.rhrSoft);
+  const rhrHardRun = run(rhrAnchor, (f) => f.rhrHard);
+  const hrvRun = run(hrvAnchor, (f) => f.hrvLow);
+  // A combined run may start from yesterday too when today carries only one marker: take the longer, never the shorter.
+  const anyRun = Math.max(run(anyAnchor, (f) => f.rhrSoft || f.hrvLow), run(yesterday, (f) => f.rhrSoft || f.hrvLow));
 
   const reasons: string[] = [];
   const hard = rhrHardRun >= th.rhrHardDays || anyRun >= th.softToHardDays;
@@ -116,13 +121,14 @@ export function acknowledgedFlag(existing: NotebookItem[], points: WellnessPoint
   if (!clearedOn) return false;
   const then = markersOn(points, clearedOn);
   const now = markersOn(points, today);
+  // Every marker that existed on the clear day must exist today and not be worse; a marker absent on the clear day is ignored.
   let compared = 0;
-  if (then.rhr !== null && now.rhr !== null) {
-    if (now.rhr > then.rhr + ack.rhrMarginBpm) return false;
+  if (then.rhr !== null) {
+    if (now.rhr === null || now.rhr > then.rhr + ack.rhrMarginBpm) return false;
     compared++;
   }
-  if (then.hrv !== null && now.hrv !== null) {
-    if (now.hrv < then.hrv * (1 - ack.hrvMarginPct / 100)) return false;
+  if (then.hrv !== null) {
+    if (now.hrv === null || now.hrv < then.hrv * (1 - ack.hrvMarginPct / 100)) return false;
     compared++;
   }
   return compared > 0;

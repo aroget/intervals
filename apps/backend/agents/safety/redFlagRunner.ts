@@ -25,13 +25,21 @@ export async function loadAckThresholds(athleteId: string): Promise<AckThreshold
 export async function runPhysioRedFlags(athleteId: string, logs: WellnessLog[], today: string, timeZone: string): Promise<{ tier: Tier; added: boolean; acknowledged: boolean }> {
   try {
     const th = await loadRedFlagThresholds(athleteId);
-    const ack = await loadAckThresholds(athleteId);
     const points = logs.map((l) => ({ date: l.logDate, hrv: l.hrv, rhr: l.rhr }));
     const { tier, reasons } = evaluatePhysio(points, today, th);
     if (tier === "none") return { tier, added: false, acknowledged: false };
-    const items = await loadNotebook(athleteId, { includeInactiveSince: addDays(today, -(ack.days + 1)) });
-    const acknowledged = acknowledgedFlag(items, points, today, ack, timeZone);
-    if (acknowledged) console.log(`[redflag] tier ${tier}: not re-added, cleared by the athlete within ${ack.days} days and markers not worse`);
+    // Fail closed: any error in the acknowledgement lookup means "not acknowledged", so the flag is re-added.
+    let acknowledged = false;
+    let items: Awaited<ReturnType<typeof loadNotebook>>;
+    try {
+      const ack = await loadAckThresholds(athleteId);
+      items = await loadNotebook(athleteId, { includeInactiveSince: addDays(today, -(ack.days + 1)) });
+      acknowledged = acknowledgedFlag(items, points, today, ack, timeZone);
+      if (acknowledged) console.log(`[redflag] tier ${tier}: not re-added, cleared by the athlete within ${ack.days} days and markers not worse`);
+    } catch (err) {
+      console.warn("[redflag] acknowledgement skipped:", err instanceof Error ? err.name : "error");
+      items = await loadNotebook(athleteId);
+    }
     const item = planRedFlagItem(items, tier, today, reasons, { acknowledged });
     if (!item) return { tier, added: false, acknowledged };
     const r = await applyNotebookOps(athleteId, [{ op: "add", item }], { actor: "system", today });
