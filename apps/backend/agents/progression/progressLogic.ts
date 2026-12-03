@@ -19,7 +19,7 @@ export const rxKey = (date: string, sport: string) => `${date}|${sport}`;
 
 const RESTRICTIVE = new Set(["unavailable", "max_duration", "no_intensity", "avoid_sport"]);
 /**
- * Was training interrupted recently? Illness overlapping the window, or SIGNIFICANT pain (at stop severity, worsening,
+ * Was training interrupted recently? Illness overlapping the window, or SIGNIFICANT pain (at stop severity or unknown severity, worsening,
  * or restricting training) that started within it. Mild soreness is not an interruption.
  */
 export function interrupted(items: NotebookItem[], today: string, opts: { windowDays: number; painStopSeverity: number }): boolean {
@@ -27,7 +27,7 @@ export function interrupted(items: NotebookItem[], today: string, opts: { window
   return items.some((i) => {
     const start = i.startsOn ?? datePart(i.createdAt);
     if (i.subtype === "pain") {
-      const significant = (i.severity ?? 0) >= opts.painStopSeverity || i.trend === "worse" || i.effects.some((e) => RESTRICTIVE.has(e.type));
+      const significant = (i.severity ?? Number.POSITIVE_INFINITY) >= opts.painStopSeverity || i.trend === "worse" || i.effects.some((e) => RESTRICTIVE.has(e.type));
       return significant && start >= from && start <= today;
     }
     if (i.subtype !== "illness") return false;

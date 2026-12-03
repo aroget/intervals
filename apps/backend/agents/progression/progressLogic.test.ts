@@ -65,4 +65,7 @@ describe("interrupted (pain significance)", () => {
     expect(interrupted([{ ...mild, trend: "worse" }], "2026-12-02", o)).toBe(true);
     expect(interrupted([{ ...mild, effects: [{ type: "no_intensity", levels: ["hard"] }] } as NotebookItem], "2026-12-02", o)).toBe(true);
   });
+  it("pain with unknown severity counts as significant (stricter reading)", () => {
+    expect(interrupted([item({ subtype: "pain", severity: null, startsOn: "2026-11-28" })], "2026-12-02", { windowDays: 14, painStopSeverity: 4 })).toBe(true);
+  });
 });

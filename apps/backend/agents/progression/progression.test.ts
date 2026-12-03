@@ -60,4 +60,29 @@ describe("computeLadder", () => {
     expect(l.map((x) => x.energySystem).sort()).toEqual(["threshold", "vo2max"]);
     expect(l.find((x) => x.energySystem === "threshold")?.intensityBandPct).toEqual([94, 100]);
   });
+  it("rate-limits the target to one step above work prescribed 14+ days ago (no upward self-ratchet)", () => {
+    const hist: KeySession[] = [s({ date: "2026-11-01" }), s({ date: "2026-11-02" }), s({ date: "2026-11-03" })];
+    const targets: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const [e] = computeLadder(hist, opts);
+      targets.push(e.targetWorkMin!);
+      hist.push(s({ date: `2026-11-${String(4 + i * 3).padStart(2, "0")}`, workMinPrescribed: e.targetWorkMin, workMinActual: e.targetWorkMin }));
+    }
+    expect(Math.max(...targets)).toBeLessThanOrEqual(22); // 20 x 1.12, never compounding
+  });
+  it("mixed prescriptions all achieved are rate-limited by the median, not anchored on the largest", () => {
+    const [e] = computeLadder([s({ workMinPrescribed: 10, workMinActual: 10 }), s({ workMinPrescribed: 10, workMinActual: 10 }), s({ workMinPrescribed: 30, workMinActual: 30 })], opts);
+    expect(e.targetWorkMin).toBe(11);
+  });
+  it("an unexplained miss never lets the ladder advance", () => {
+    const [e] = computeLadder([s(), s(), s(), s({ state: "missed", reason: null, workMinActual: null })], opts);
+    expect(e.state).toBe("hold");
+  });
+  it("a session with no prescribed work does not anchor the target", () => {
+    const [e] = computeLadder([s({ workMinPrescribed: null, workMinActual: 50 }), s()], opts);
+    expect(e.targetWorkMin).toBeLessThanOrEqual(22);
+  });
+  it("RPE 9+ on an unmeasured done session still regresses", () => {
+    expect(computeLadder([s({ workMinActual: null, rpe: 9 })], opts)[0].state).toBe("regress");
+  });
 });
