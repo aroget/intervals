@@ -1,6 +1,6 @@
-import { structured, StructuredValidationError } from "../llm/adapter.js";
+import { structured } from "../llm/adapter.js";
 import { validatePrescription } from "../prescriptions/validate.js";
-import { safeFallbackPrescription } from "../prescriptions/fallback.js";
+import { safeFallbackPrescription, shouldUseFallback } from "../prescriptions/fallback.js";
 import type { DayConstraints } from "../prescriptions/constraints.js";
 import { buildCoachSystemPrompt, buildCoachUserPrompt } from "./prompt.js";
 import { CoachOutputSchema, type CoachOutput } from "./schema.js";
@@ -50,6 +50,7 @@ export async function runCoachAgent(params: {
   conversationContext?: string | null;
   constraints?: DayConstraints;
   onFallback?: () => void;
+  fallbackOnAnyError?: boolean;
 }): Promise<CoachOutput> {
   const today = params.today ?? new Date().toISOString().slice(0, 10);
 
@@ -90,10 +91,10 @@ export async function runCoachAgent(params: {
     check,
     );
   } catch (err) {
-    if (err instanceof StructuredValidationError && params.constraints) {
-      console.warn(`[coach] no compliant prescription after retries (${err.violation}) — using the safe fallback`);
+    if (shouldUseFallback(err, { constraints: params.constraints, anyError: params.fallbackOnAnyError ?? false })) {
+      console.warn(`[coach] ${err instanceof Error ? err.name : "error"}; using the safe fallback`); // class only, never model text
       params.onFallback?.();
-      return safeFallbackPrescription(params.constraints, params.profile.disciplines?.[0] ?? null);
+      return safeFallbackPrescription(params.constraints!, params.profile.disciplines?.[0] ?? null);
     }
     throw err;
   }

@@ -30,3 +30,19 @@ export function safeFallbackPrescription(c: DayConstraints, sport: string | null
     phases: [{ label: "Main Set", durationMin: minutes, intensityPct: 62 }], energySystem: "recovery",
   };
 }
+
+/** The day restricts something (rest, a cap, banned intensity, a sport rule). */
+export function hasLimits(c: DayConstraints): boolean {
+  return c.restOnly || c.maxDurationMin !== null || c.noIntensity.length > 0 || c.avoidSports.length > 0 || Object.keys(c.sportRestrictions).length > 0;
+}
+
+/**
+ * Use the deterministic safe prescription instead of failing? Always after the model could not satisfy the validator;
+ * on any other error (provider 5xx, malformed JSON) only when the caller says a safe plan is needed regardless.
+ * Matched by name so this pure file does not import the LLM adapter.
+ */
+export function shouldUseFallback(err: unknown, opts: { constraints?: DayConstraints; anyError: boolean }): boolean {
+  if (!opts.constraints) return false;
+  if (err instanceof Error && err.name === "StructuredValidationError") return true;
+  return opts.anyError;
+}

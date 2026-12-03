@@ -15,4 +15,9 @@ describe("planning glue loads recently resolved items (illness return ramp)", ()
   it("recordAthleteFact computes conflicts from loadPlanningNotebook", () => {
     expect(src("agents/tools/recordAthleteFact.ts")).toContain("loadPlanningNotebook(");
   });
+  it("daily runs physiological red flags before the recovery LLM and catches its failure", () => {
+    const s = src("agents/daily.ts");
+    expect(s.indexOf("runPhysioRedFlags(athleteId")).toBeLessThan(s.indexOf("await runRecoveryAgent("));
+    expect(s).toContain("fallbackRecovery()");
+  });
 });
