@@ -15,7 +15,7 @@ export interface ExistingRx {
 }
 
 export type Intent = "system" | "athlete" | "safety";
-export type Source = "daily" | "force" | "run" | "replan" | "regenerate" | "push";
+export type Source = "daily" | "force" | "run" | "replan" | "regenerate" | "push" | "safety_stop";
 export interface WriteInput {
   intent: Intent;
   source: Source;

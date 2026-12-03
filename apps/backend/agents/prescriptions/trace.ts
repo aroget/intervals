@@ -55,6 +55,7 @@ const SOURCE_TEXT: Record<string, string> = {
   replan: "Planned when your week was re-planned.",
   regenerate: "Regenerated at your request.",
   push: "Saved when you pushed it to Intervals.",
+  safety_stop: "Replaced after a symptom you reported in chat.",
 };
 
 export function explainTrace(t: DecisionTrace): string[] {
