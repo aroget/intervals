@@ -138,7 +138,7 @@ export function acknowledgedFlag(existing: NotebookItem[], points: WellnessPoint
 export function planRedFlagItem(existing: NotebookItem[], tier: Tier, today: string, reasons: string[], opts: { acknowledged?: boolean } = {}): NewNotebookItem | null {
   if (tier === "none") return null;
   if (opts.acknowledged) return null; // athlete cleared it recently and nothing got worse (bounded)
-  // Health items are never auto-expired, so an expired soft item can stay 'active': only flags that still apply today count.
+  // An item can still be 'active' after its window ended (expiry runs once a day, with a grace period): only flags that still apply today count.
   const active = existing.filter((i) => appliesToday(i, today));
   const hasHard = active.some((i) => i.tags.includes("red_flag"));
   const hasSoft = active.some((i) => i.tags.includes("red_flag_soft"));
