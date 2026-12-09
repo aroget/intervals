@@ -10,10 +10,12 @@ export interface ExistingRx {
   sport: string | null;
   durationMin: number | null;
   intensity: string | null;
+  structure?: string | null;
+  phases?: { durationMin: number; intensityPct: number }[] | null;
 }
 
 export type Intent = "system" | "athlete" | "safety";
-export type Source = "daily" | "force" | "run" | "replan" | "regenerate" | "push";
+export type Source = "daily" | "force" | "run" | "replan" | "regenerate" | "push" | "safety_stop";
 export interface WriteInput {
   intent: Intent;
   source: Source;

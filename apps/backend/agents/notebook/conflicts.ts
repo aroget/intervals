@@ -2,6 +2,7 @@
 // Pure: which already-prescribed workouts violate the notebook's current effects? Surfaced to the coach after a write
 // so it can propose an adjustment (nothing is changed here).
 import { resolveDayEffects, type EffectThresholds } from "./effects.js";
+import { canonicalSport } from "../../utils/sport.js";
 import type { NotebookItem } from "./types.js";
 
 export interface PrescriptionLite {
@@ -29,10 +30,11 @@ export function findConflicts(items: NotebookItem[], prescriptions: Prescription
       reasons.push(`${rx.durationMin} min exceeds the ${fx.maxDurationMin} min cap`);
     }
     if (rx.intensity && (fx.noIntensity as string[]).includes(rx.intensity)) reasons.push(`${rx.intensity} intensity is not allowed`);
-    if (rx.sport && rx.intensity && (fx.sportRestrictions[rx.sport] as string[] | undefined)?.includes(rx.intensity)) {
+    const cs = canonicalSport(rx.sport);
+    if (cs && rx.intensity && Object.entries(fx.sportRestrictions).some(([k, l]) => canonicalSport(k) === cs && (l as string[]).includes(rx.intensity as string))) {
       reasons.push(`${rx.intensity} ${rx.sport} is not allowed`);
     }
-    if (rx.sport && fx.avoidSports.includes(rx.sport)) reasons.push(`${rx.sport} should be avoided`);
+    if (cs && fx.avoidSports.some((a) => canonicalSport(a) === cs)) reasons.push(`${rx.sport} should be avoided`);
     if (reasons.length) out.push({ date: rx.workoutDate, sport: rx.sport, intensity: rx.intensity, durationMin: rx.durationMin, reasons });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));

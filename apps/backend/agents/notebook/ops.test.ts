@@ -1,6 +1,6 @@
 // apps/backend/agents/notebook/ops.test.ts
 import { describe, it, expect } from "vitest";
-import { planNotebookOps, expiredItemIds, evidenceTiedToItem, isHealthLike, type OpsContext } from "./ops.js";
+import { planNotebookOps, expiredItemIds, evidenceTiedToItem, isHealthLike, isLoosening, type OpsContext } from "./ops.js";
 import type { NotebookItem } from "./types.js";
 
 const ID1 = "11111111-1111-4111-8111-111111111111";
@@ -100,6 +100,19 @@ describe("expiredItemIds", () => {
       item({ id: "e", endsOn: "2026-11-01", status: "resolved" }),
     ];
     expect(expiredItemIds(items, "2026-12-01")).toEqual(["a"]);
+  });
+
+  it("expires lapsed system/calendar/ui health items after the grace, never chat ones or open-ended flags", () => {
+    const soft = item({ id: ID1, kind: "health", source: "system", tags: ["red_flag_soft"], startsOn: "2026-11-20", endsOn: "2026-11-21" });
+    const cal = item({ id: ID2, kind: "health", subtype: "illness", source: "intervals_calendar", startsOn: "2026-11-27", endsOn: "2026-11-28" });
+    const chat = item({ id: "33333333-3333-4333-8333-333333333333", kind: "health", source: "chat", endsOn: "2026-11-01" });
+    const hard = item({ id: "44444444-4444-4444-8444-444444444444", kind: "health", source: "system", tags: ["red_flag"], endsOn: null });
+    const ui = item({ id: "55555555-5555-4555-8555-555555555555", kind: "health", source: "ui", endsOn: "2026-11-28" });
+    const ext = item({ id: "66666666-6666-4666-8666-666666666666", kind: "health", source: "extractor", endsOn: "2026-11-01" });
+    expect(expiredItemIds([soft, cal, chat, hard], "2026-12-01", 3)).toEqual([ID1]);
+    expect(expiredItemIds([soft, cal, chat, hard], "2026-12-02", 3)).toEqual([ID1, ID2]);
+    expect(expiredItemIds([ui, ext], "2026-12-02", 3)).toEqual([ui.id]);
+    expect(expiredItemIds([cal], "2026-12-01", 0)).toEqual([ID2]);
   });
 });
 
@@ -249,10 +262,21 @@ describe("evidenceTiedToItem / isHealthLike", () => {
   const base = { summary: "Left knee pain", tags: ["running"], sport: "run" as const, subtype: "pain" as const };
   it("matches on a shared content word, ignoring stopwords and short words", () => {
     expect(evidenceTiedToItem("my knee is fine now", base)).toBe(true);
-    expect(evidenceTiedToItem("running feels normal again", base)).toBe(true);
     expect(evidenceTiedToItem("the and with that this", base)).toBe(false);
     expect(evidenceTiedToItem("I feel great today", base)).toBe(false);
     expect(evidenceTiedToItem(null, base)).toBe(false);
+  });
+  it("generic words (subtype, sport, side, pain/fine) never tie a quote to an item", () => {
+    expect(evidenceTiedToItem("no pain in my shoulder today", base)).toBe(false);
+    expect(evidenceTiedToItem("my left shoulder is fine", base)).toBe(false);
+    expect(evidenceTiedToItem("running feels normal again", base)).toBe(false);
+    expect(evidenceTiedToItem("running feels normal again", base, { strict: false })).toBe(true);
+    expect(evidenceTiedToItem("no pain in my knee today", base)).toBe(true);
+    expect(evidenceTiedToItem("Kein Schmerz mehr im Knie", { ...base, summary: "Schmerzen im Knie" })).toBe(true);
+  });
+  it("an item with no specific word cannot be relaxed by a quote", () => {
+    expect(evidenceTiedToItem("not sick anymore, illness is over", { summary: "Sick", tags: ["illness"], sport: null, subtype: "illness" })).toBe(false);
+    expect(evidenceTiedToItem("The fever is gone", { summary: "Flu with fever", tags: ["illness"], sport: null, subtype: "illness" })).toBe(true);
   });
   it("detects health-like items", () => {
     expect(isHealthLike({ kind: "health" })).toBe(true);
@@ -287,5 +311,97 @@ describe("planNotebookOps: system red-flag items (system_protected)", () => {
     for (const actor of ["athlete_ui", "system"] as const) {
       expect(planNotebookOps([flag], [{ op: "resolve", id: ID1 }], { ...ctx, actor }).changes[0]?.change).toMatchObject({ type: "resolve", id: ID1 });
     }
+  });
+});
+
+describe("A5 evidence strictness in the planner", () => {
+  const knee = () => item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, sport: "run", startsOn: "2026-11-29", endsOn: null });
+  it("does not resolve knee pain from a quote about the shoulder (R2-2)", () => {
+    const r = planNotebookOps([knee()], [{ op: "resolve", id: ID1, evidence: "no pain in my shoulder today" }], { ...ctx, athleteMessages: ["no pain in my shoulder today"] });
+    expect(r.rejected[0]?.reason).toBe("evidence_required");
+  });
+  it("a tightening patch keeps the old tie: 'the pain is worse now' marks the knee worse", () => {
+    const msgs = { ...ctx, athleteMessages: ["the pain is worse now", "the pain is better now", "the knee is better now"] };
+    expect(planNotebookOps([knee()], [{ op: "update", id: ID1, patch: { trend: "worse", evidence: "the pain is worse now" } }], msgs).rejected).toEqual([]);
+    expect(planNotebookOps([knee()], [{ op: "update", id: ID1, patch: { severity: 2, evidence: "the pain is better now" } }], msgs).rejected[0]?.reason).toBe("evidence_required");
+    expect(planNotebookOps([knee()], [{ op: "update", id: ID1, patch: { severity: 2, evidence: "the knee is better now" } }], msgs).rejected).toEqual([]);
+  });
+  it("isLoosening classifies patches", () => {
+    const k = item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, trend: "worse", startsOn: "2026-11-29", endsOn: null, effects: [{ type: "no_intensity", levels: ["moderate", "hard"] }], tags: ["knee"] });
+    for (const p of [{ severity: 3 }, { trend: "same" as const }, { endsOn: "2026-12-05" }, { startsOn: "2026-12-03" }, { effects: [] }, { tags: [] }, { summary: "Knee niggle" }])
+      expect(isLoosening(k, p), JSON.stringify(p)).toBe(true);
+    for (const p of [{ severity: 8 }, { trend: "worse" as const }, { effects: [...k.effects, { type: "avoid_sport" as const, sports: ["run" as const] }] }, { tags: ["knee", "acute"] }, { startsOn: "2026-11-20" }])
+      expect(isLoosening(k, p), JSON.stringify(p)).toBe(false);
+  });
+});
+
+describe("A5 fix round 1", () => {
+  const mk = (summary: string) => ({ summary, tags: [] as string[], sport: null, subtype: "pain" as const });
+  it("ambiguous and extra generic words", () => {
+    const no = (s: string, q: string) => expect(evidenceTiedToItem(q, mk(s)), `${s} <- ${q}`).toBe(false);
+    const yes = (s: string, q: string) => expect(evidenceTiedToItem(q, mk(s)), `${s} <- ${q}`).toBe(true);
+    no("Lower back pain", "glad to be back on the bike");
+    yes("Lower back pain", "my lower back feels fine now");
+    no("Head cold", "it is cold outside so indoor ride");
+    yes("Head cold", "my cold is gone");
+    no("Knee pain after long run", "felt great after the ride");
+    no("Mild knee pain", "a mild headache only");
+    no("Knee pain since monday", "since monday all good");
+    no("Calf muscle strain", "the muscle feels fine");
+  });
+  it("tags do not widen strict identity", () => {
+    const knee = item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, sport: "run", startsOn: "2026-11-29", endsOn: null });
+    const msgs = { ...ctx, athleteMessages: ["my shoulder pain is worse", "my shoulder is fine now"] };
+    const r1 = planNotebookOps([knee], [{ op: "update", id: ID1, patch: { tags: ["shoulder"], evidence: "my shoulder pain is worse" } }], msgs);
+    expect(r1.rejected).toEqual([]);
+    const tagged = { ...knee, tags: ["shoulder"] };
+    expect(planNotebookOps([tagged], [{ op: "resolve", id: ID1, evidence: "my shoulder is fine now" }], msgs).rejected[0]?.reason).toBe("evidence_required");
+  });
+  it("loosening evidence must be a short single clause", () => {
+    const knee = item({ kind: "health", subtype: "pain", summary: "Left knee pain", severity: 6, sport: "run", startsOn: "2026-11-29", endsOn: null });
+    const long = "shoulder is fine, the knee still hurts a lot";
+    expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: long }], { ...ctx, athleteMessages: [long] }).rejected[0]?.reason).toBe("evidence_required");
+    const ok = "my knee feels fine now";
+    expect(planNotebookOps([knee], [{ op: "resolve", id: ID1, evidence: ok }], { ...ctx, athleteMessages: [ok] }).rejected).toEqual([]);
+  });
+  it("isLoosening ignores key order in effects", () => {
+    const k = item({ kind: "health", effects: [{ type: "no_intensity", levels: ["moderate", "hard"] }] });
+    const reordered = [{ levels: ["hard", "moderate"], type: "no_intensity" }] as never;
+    expect(isLoosening(k, { effects: reordered })).toBe(false);
+  });
+});
+
+describe("planNotebookOps: extractor retry dedupe", () => {
+it("rejects a reworded extractor add from the same source message as a duplicate", () => {
+  const T = "99999999-9999-4999-8999-999999999999";
+  const existing = item({ kind: "health", subtype: "pain", sport: "run", summary: "Left knee pain after downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00+00:00", startsOn: "2026-11-29", endsOn: null });
+  const op = { op: "add", item: { kind: "health", subtype: "pain", sport: "run", summary: "Knee hurts since the downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-29", severity: 5 } };
+  const wctx = { ...ctx, extractionWindowStart: "2026-12-01T09:00:00Z" };
+  expect(planNotebookOps([existing], [op], wctx).rejected[0]).toMatchObject({ reason: "duplicate", existingId: ID1 });
+  expect(planNotebookOps([existing], [op], { ...ctx, extractionWindowStart: "2026-12-01T10:30:00Z" }).rejected).toEqual([]);
+});
+it("does not treat a different fact from the same batch as a duplicate (every add carries the batch's last message time)", () => {
+  const T = "99999999-9999-4999-8999-999999999999";
+  const knee = item({ kind: "health", subtype: "pain", sport: "run", summary: "Left knee pain after downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-29", endsOn: null });
+  const achilles = { op: "add", item: { kind: "health", subtype: "pain", sport: "run", summary: "Achilles pain", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-30", severity: 5 } };
+  expect(planNotebookOps([knee], [achilles], { ...ctx, extractionWindowStart: "2026-12-01T09:00:00Z" }).rejected).toEqual([]);
+});
+  it("keeps a different injury that shares only a context word (downhill); rejects the reworded knee re-add", () => {
+    const T = "99999999-9999-4999-8999-999999999999";
+    const wctx = { ...ctx, extractionWindowStart: "2026-12-01T09:00:00Z" };
+    const knee = item({ kind: "health", subtype: "pain", sport: "run", summary: "Left knee pain after downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-29", endsOn: null });
+    const mk = (summary: string) => ({ op: "add", item: { kind: "health", subtype: "pain", sport: "run", summary, source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-29", severity: 5 } });
+    expect(planNotebookOps([knee], [mk("Achilles tightness after downhill run")], wctx).rejected).toEqual([]);
+    expect(planNotebookOps([knee], [mk("Knee hurts since downhill run")], wctx).rejected[0]).toMatchObject({ reason: "duplicate" });
+  });
+  it("dedupes on retry even when a later athlete message changed the batch's last-message time", () => {
+    const T = "99999999-9999-4999-8999-999999999999";
+    const wctx = { ...ctx, extractionWindowStart: "2026-12-01T09:00:00Z" };
+    const knee = item({ kind: "health", subtype: "pain", sport: "run", summary: "Left knee pain after downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-29", endsOn: null });
+    const mk = (summary: string) => ({ op: "add", item: { kind: "health", subtype: "pain", sport: "run", summary, source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:05:00Z", startsOn: "2026-11-29", severity: 5 } });
+    const r = planNotebookOps([knee], [mk("Knee hurts since the downhill run"), mk("Achilles pain")], wctx);
+    expect(r.rejected).toHaveLength(1);
+    expect(r.rejected[0]).toMatchObject({ index: 0, reason: "duplicate" });
+    expect(r.changes).toHaveLength(1);
   });
 });

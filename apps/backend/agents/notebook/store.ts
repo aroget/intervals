@@ -5,11 +5,16 @@ import { loadProfile } from "../../db/loaders.js";
 import { getThreshold, loadAthleteSettings } from "../../settings/loadSettings.js";
 import { thresholdValue } from "../../settings/thresholds.js";
 import { todayFor } from "../../utils/dates.js";
-import type { EffectThresholds } from "./effects.js";
+import { rampLoadSince, type EffectThresholds } from "./effects.js";
 import { classifyWriteError } from "./writeErrors.js";
 import { fromNotebookRow, toNotebookPatchRow, toNotebookRow } from "./mapper.js";
 import { expiredItemIds, planNotebookOps, type Actor, type RejectedOp } from "./ops.js";
 import type { NotebookItem } from "./types.js";
+
+/** Items that can shape a plan for `date`: active ones plus those resolved/expired recently enough to drive the illness return ramp. */
+export async function loadPlanningNotebook(athleteId: string, date: string, th: EffectThresholds): Promise<NotebookItem[]> {
+  return loadNotebook(athleteId, { includeInactiveSince: rampLoadSince(date, th) });
+}
 
 export async function loadNotebook(athleteId: string, opts: { includeInactiveSince?: string } = {}): Promise<NotebookItem[]> {
   if (opts.includeInactiveSince !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(opts.includeInactiveSince)) {
@@ -27,7 +32,7 @@ export async function loadNotebook(athleteId: string, opts: { includeInactiveSin
 export async function applyNotebookOps(
   athleteId: string,
   ops: unknown[],
-  opts: { actor: Actor; athleteMessages?: string[]; today?: string },
+  opts: { actor: Actor; athleteMessages?: string[]; today?: string; extractionWindowStart?: string | null },
 ): Promise<{ applied: { index: number; type: string; id: string }[]; rejected: RejectedOp[]; failed: { index: number; error: string }[] }> {
   const profile = await loadProfile(athleteId);
   const today = opts.today ?? todayFor(profile.timezone ?? "UTC", new Date());
@@ -38,6 +43,7 @@ export async function applyNotebookOps(
     actor: opts.actor,
     athleteMessages: opts.athleteMessages ?? [],
     evidenceMinSeverity,
+    extractionWindowStart: opts.extractionWindowStart ?? null,
   });
 
   const applied: { index: number; type: string; id: string }[] = [];
@@ -105,7 +111,8 @@ export async function loadEffectThresholds(athleteId: string): Promise<EffectThr
 
 export async function expireNotebook(athleteId: string, today: string): Promise<number> {
   const items = await loadNotebook(athleteId);
-  const ids = expiredItemIds(items, today);
+  const th = await loadEffectThresholds(athleteId);
+  const ids = expiredItemIds(items, today, th.illnessReturnDays);
   if (!ids.length) return 0;
   const now = new Date().toISOString();
   const { data, error } = await db

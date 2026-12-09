@@ -1,11 +1,14 @@
 // apps/backend/agents/notebook/extractionRunner.ts
 // Glue: lease-guarded extraction of new chat lines into the notebook. The watermark (chat_threads.extracted_seq)
-// only advances after the ops were applied; the lease (extraction_lease_until) makes concurrent runs yield one winner.
+// only advances after the ops were applied. A failed run (partial or total) holds the watermark until the batch is 48 h old;
+// re-adds of the same fact from the same batch are deduplicated (same source message + kind/subtype/sport + a shared identity word).
+// The lease (extraction_lease_until) makes concurrent runs yield one winner.
 import { z } from "zod";
 import { db } from "../../db/client.js";
 import { loadProfile } from "../../db/loaders.js";
 import { structured } from "../llm/adapter.js";
 import { extractOps, type ExtractorLlm, type ExtractorMessage } from "./extractor.js";
+import { advanceSeqAfter } from "./extractionPolicy.js";
 import { applyNotebookOps, loadNotebook } from "./store.js";
 
 const LEASE_MS = 5 * 60_000;
@@ -54,6 +57,9 @@ export async function runExtractionForThread(
   if (claimErr) throw new Error(`extraction: ${claimErr.message}`);
   if (!claimed?.length) return { status: "locked", applied: 0 };
 
+  let applied = 0;
+  let failed = 0;
+  let threw = false;
   try {
     const profile = await loadProfile(athleteId);
     const items = await loadNotebook(athleteId);
@@ -64,23 +70,29 @@ export async function runExtractionForThread(
       { messages, items, timeZone: profile.timezone ?? "UTC", threadId, now },
       deps.llm ?? defaultLlm,
     );
-    let applied = 0;
     if (ops.length) {
-      const r = await applyNotebookOps(athleteId, ops, { actor: "llm", athleteMessages });
+      const r = await applyNotebookOps(athleteId, ops, { actor: "llm", athleteMessages, extractionWindowStart: String((rows.find((r) => r.role === "user") ?? rows[0]).created_at) });
       applied = r.applied.length;
-      console.log(`[extract] thread ${threadId.slice(0, 8)}: ${applied} applied, ${r.rejected.length} rejected, ${r.failed.length} failed`);
-      // A failed write keeps the watermark so catch-up retries (adds are de-duplicated, updates/resolves idempotent).
-      if (r.failed.length) throw new Error("some notebook writes failed");
+      failed = r.failed.length;
+      console.log(`[extract] thread ${threadId.slice(0, 8)}: ${applied} applied, ${r.rejected.length} rejected, ${failed} failed`);
     }
-    const lastSeq = Number(rows[rows.length - 1].seq);
-    const { error: advanceErr } = await db.from("chat_threads").update({ extracted_seq: lastSeq, extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
-    if (advanceErr) throw new Error("could not advance the extraction watermark");
-    return { status: "done", applied };
   } catch (e) {
-    await db.from("chat_threads").update({ extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
+    threw = true;
     console.warn(`[extract] thread ${threadId.slice(0, 8)} failed — ${safeError(e)}`);
-    return { status: "failed", applied: 0 };
   }
+  const advanceTo = advanceSeqAfter({ rows: rows.map((r) => ({ seq: Number(r.seq), createdAt: String(r.created_at) })), failed, threw, now });
+  if (advanceTo === null) {
+    await db.from("chat_threads").update({ extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
+    return { status: "failed", applied };
+  }
+  if (threw || failed) console.warn(`[extract] thread ${threadId.slice(0, 8)}: giving up on old messages up to seq ${advanceTo} with ${failed} failed op(s)${threw ? " after an error" : ""}`);
+  const { error: advanceErr } = await db.from("chat_threads").update({ extracted_seq: advanceTo, extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
+  if (advanceErr) {
+    await db.from("chat_threads").update({ extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
+    console.warn(`[extract] thread ${threadId.slice(0, 8)}: watermark not advanced`);
+    return { status: "failed", applied };
+  }
+  return { status: threw || failed ? "failed" : "done", applied };
 }
 
 /** Cron / clear-context backstop: extract any thread of this athlete touched in the last 7 days that is behind. */

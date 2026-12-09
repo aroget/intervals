@@ -48,3 +48,25 @@ describe("workMinutesAchieved", () => {
     expect(workMinutesAchieved([{ label: "Z2", durationMin: 60, intensityPct: 65 }], [eff(4, 263)], 241)).toBeNull();
   });
 });
+
+describe("matchSession: unknown intensity", () => {
+  const rx = (intensity: string): RxForMatch => ({ sport: "run", intensity, durationMin: 60, sessionType: intensity === "easy" ? "endurance" : "key", phases: [] });
+  const act: ActForMatch = { sport: "Run", durationSecs: 3600, tss: null, intensityFactor: null, efforts: [] };
+  it.each([["hard", "probable"], ["moderate", "probable"], ["easy", "match"]])("%s prescription without IF → %s", (i, v) => {
+    expect(matchSession(rx(i), act, null).verdict).toBe(v);
+  });
+  it("a known hard IF can still match", () => expect(matchSession(rx("hard"), { ...act, intensityFactor: 0.9 }, null).verdict).toBe("match"));
+  it("flags unknown intensity", () => expect(matchSession(rx("hard"), act, null).intensityUnknown).toBe(true));
+});
+
+describe("matchSession: unpowered bike ride with an FTP set", () => {
+  const rx: RxForMatch = { sport: "bike", intensity: "hard", durationMin: 60, sessionType: "key", phases: [{ label: "Warm Up", durationMin: 15, intensityPct: 60 }, { label: "Main Set", durationMin: 30, intensityPct: 95 }, { label: "Cool Down", durationMin: 15, intensityPct: 55 }] };
+  const ride: ActForMatch = { sport: "Ride", durationSecs: 3600, tss: null, intensityFactor: null, efforts: [] };
+  it("no efforts → intensity unknown", () => expect(matchSession(rx, ride, 250).intensityUnknown).toBe(true));
+  it("HR-only efforts (0 W) → intensity unknown", () => expect(matchSession(rx, { ...ride, efforts: [{ minutes: 30, watts: 0 }] }, 250).intensityUnknown).toBe(true));
+  it("a powered ride with real efforts is measured and matches as before", () => {
+    const r = matchSession(rx, { ...ride, efforts: [{ minutes: 30, watts: 240 }] }, 250);
+    expect(r.intensityUnknown).toBe(false);
+    expect(r.verdict).toBe("match");
+  });
+});

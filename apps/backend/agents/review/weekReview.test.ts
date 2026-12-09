@@ -8,7 +8,7 @@ const th: ReviewThresholds = {
   minUsableFlags: 3, adherenceMissedCommitted: 2, adherenceMinCommitted: 3, adherenceDoneGivenCommit: 0.6,
 };
 const funnel = (o: Partial<WeekFunnel> = {}): WeekFunnel => ({
-  prescribed: 7, excused: 0, pending: 0, committed: 3, commitRate: 3 / 7, doneCommitted: 3, missedCommitted: 0,
+  prescribed: 7, excused: 0, pending: 0, unverified: 0, committed: 3, commitRate: 3 / 7, doneCommitted: 3, missedCommitted: 0,
   doneGivenCommit: 1, doneUncommitted: 3, keyPrescribed: 2, keyDone: 2, ...o,
 });
 const st = (flag: boolean | null): WeekStatus => ({ flag, weekN: 7, baselineN: 30 });

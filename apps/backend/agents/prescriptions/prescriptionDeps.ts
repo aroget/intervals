@@ -34,6 +34,8 @@ export function prescriptionDeps(): PrescriptionDeps {
         sport: (data.sport as string | null) ?? null,
         durationMin: (data.duration_min as number | null) ?? null,
         intensity: (data.intensity as string | null) ?? null,
+        structure: typeof data.structure === "string" ? data.structure : null,
+        phases: ((data.agent_output as { phases?: { durationMin: number; intensityPct: number }[] } | null)?.phases ?? null),
       };
     },
     async insertRow(athleteId, date, c, extra) {

@@ -15,7 +15,7 @@ import { excusedDates } from "../notebook/effects.js";
 import { loadNotebook } from "../notebook/store.js";
 import { INTERRUPTION_SUBTYPES, type NotebookItem } from "../notebook/types.js";
 import { loadAdherenceBundle } from "../progression/progressData.js";
-import { rxKey } from "../progression/progressLogic.js";
+import { forAdherence, rxKey } from "../progression/progressLogic.js";
 import { countEasyRpe, mergeIncomplete, priorWeekTss, prescribedWorkMin, shortfallCandidates, shortfallEvaluable, shortfallVerdict, sumTss, type TssRow } from "./reviewLogic.js";
 import type { ReviewThresholds, Stressor, WeekReviewInput } from "./weekReview.js";
 
@@ -186,7 +186,7 @@ export async function loadWeekInput(athleteId: string, week: WeekSpec, today: st
   for (const r of candidates) {
     const rx = bundle.rxByKey.get(rxKey(r.date, r.sport));
     const ftp = actFtp.get(r.activityId as string) ?? null;
-    const efforts = (bundle.efforts.get(r.activityId as string) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts }));
+    const efforts = forAdherence(bundle.efforts.get(r.activityId as string) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts }));
     if (!rx || ftp === null || efforts.length === 0 || !shortfallEvaluable(rx.phases, minRepSec)) continue; // no power data or FTP: not evaluated
     const verdict = shortfallVerdict(workMinutesAchieved(rx.phases, efforts, ftp), prescribedWorkMin(rx.phases), shortfallRatio);
     if (verdict === null) continue;

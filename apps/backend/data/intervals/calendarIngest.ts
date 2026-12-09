@@ -29,7 +29,10 @@ const trim = (s: string) => s.trim().slice(0, 280);
 
 export function eventDates(e: IntervalsCalendarEvent): { startsOn: string; endsOn: string } {
   const startsOn = e.start_date_local.slice(0, 10);
-  let endsOn = e.end_date_local ? addDays(e.end_date_local.slice(0, 10), -1) : startsOn;
+  const end = e.end_date_local ?? null;
+  // end_date_local is exclusive only at midnight (all-day / multi-day events); a timed end belongs to its own day.
+  const midnight = !end || end.length <= 10 || end.slice(11, 16) === "00:00";
+  let endsOn = end ? (midnight ? addDays(end.slice(0, 10), -1) : end.slice(0, 10)) : startsOn;
   if (endsOn < startsOn) endsOn = startsOn;
   return { startsOn, endsOn };
 }

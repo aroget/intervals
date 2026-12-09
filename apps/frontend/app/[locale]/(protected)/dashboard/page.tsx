@@ -263,6 +263,7 @@ interface MissedDay {
   sport: string;
   intensity: string;
   durationMin: number | null;
+  unverified?: boolean;
   candidates: { id: string; name: string; durationMin: number; sport: string }[];
 }
 
@@ -285,6 +286,7 @@ function MissedSessions() {
   const [picking, setPicking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [warned, setWarned] = useState(false);
 
   async function send(date: string, reason: string, activityId?: string) {
     setBusy(true);
@@ -296,6 +298,8 @@ function MissedSessions() {
         body: JSON.stringify({ date, reason, activityId }),
       });
       if (!res.ok) throw new Error("request failed");
+      const body = (await res.json().catch(() => null)) as { warning?: string } | null;
+      setWarned(!!body?.warning);
       setPicking(null);
       await mutate();
     } catch {
@@ -306,7 +310,7 @@ function MissedSessions() {
   }
 
   const days = Array.isArray(data?.days) ? data.days : [];
-  if (days.length === 0) return null;
+  if (days.length === 0 && !warned) return null;
 
   return (
     <div className="rounded-2xl border border-border bg-bg-card p-4 sm:p-6 space-y-4 shadow-sm">
@@ -317,6 +321,7 @@ function MissedSessions() {
         <p className="text-sm text-muted">{t("subtitle")}</p>
       </div>
       {failed && <p className="text-sm text-orange">{t("error")}</p>}
+      {warned && <p className="text-sm text-orange">{t("warning")}</p>}
       {days.map((d) => {
         const label = new Date(`${d.date}T00:00:00Z`).toLocaleDateString(
           undefined,
@@ -330,11 +335,14 @@ function MissedSessions() {
           .filter(Boolean)
           .join(", ");
         return (
-          <div key={d.date} className="space-y-2">
+          <div key={`${d.date}|${d.sport}`} className="space-y-2">
             <div className="text-sm font-medium text-text">
               {label} — {detail}
             </div>
-            {picking === d.date ? (
+            {d.unverified && (
+              <p className="text-xs text-muted">{t("unverified")}</p>
+            )}
+            {picking === `${d.date}|${d.sport}` ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted">{t("pick")}</p>
                 <div className="flex flex-wrap gap-2">
@@ -360,7 +368,7 @@ function MissedSessions() {
                     disabled={busy}
                     onClick={() =>
                       r === "did_differently"
-                        ? setPicking(d.date)
+                        ? setPicking(`${d.date}|${d.sport}`)
                         : send(d.date, r)
                     }
                     className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-border text-muted hover:text-text hover:bg-[var(--bg-assistant)] transition-colors disabled:opacity-50"

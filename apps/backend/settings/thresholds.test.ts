@@ -86,6 +86,16 @@ describe("redflag thresholds", () => {
       expect(thresholdValue(key, { overrides: { [key]: tighter } })).toBe(tighter);
     });
   }
+  it("ack keys: default 3/2/10, loosening ignored, shortening kept", () => {
+    expect(thresholdValue("redflag.ack_days", DEFAULT_SETTINGS)).toBe(3);
+    expect(thresholdValue("redflag.ack_days", { overrides: { "redflag.ack_days": 5 } })).toBe(3);
+    expect(thresholdValue("redflag.ack_days", { overrides: { "redflag.ack_days": 1 } })).toBe(1);
+    expect(thresholdValue("redflag.ack_rhr_margin_bpm", DEFAULT_SETTINGS)).toBe(2);
+    expect(thresholdValue("redflag.ack_rhr_margin_bpm", { overrides: { "redflag.ack_rhr_margin_bpm": 4 } })).toBe(2);
+    expect(thresholdValue("redflag.ack_hrv_margin_pct", DEFAULT_SETTINGS)).toBe(10);
+    expect(thresholdValue("redflag.ack_hrv_margin_pct", { overrides: { "redflag.ack_hrv_margin_pct": 15 } })).toBe(10);
+    expect(thresholdValue("redflag.ack_hrv_margin_pct", { overrides: { "redflag.ack_hrv_margin_pct": 5 } })).toBe(5);
+  });
   it("clamps a tightening override into bounds", () => {
     expect(thresholdValue("redflag.rhr_soft_delta_bpm", { overrides: { "redflag.rhr_soft_delta_bpm": 0 } })).toBe(2);
     expect(thresholdValue("redflag.hrv_soft_sd", { overrides: { "redflag.hrv_soft_sd": 0.1 } })).toBe(0.5);

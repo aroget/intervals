@@ -1,3 +1,4 @@
+import { addDays } from "../../utils/dates.js";
 import { savePrescription } from "../prescriptions/save.js";
 import { prescriptionDeps, reconcileDeps } from "../prescriptions/prescriptionDeps.js";
 import { reconcileCommitted } from "../prescriptions/reconcile.js";
@@ -35,16 +36,8 @@ export async function applyRegenerateWorkout({
   notes: string;
 }): Promise<string> {
   // Load profile, wellness, activities in parallel
-    const weekFrom = (() => {
-      const d = new Date(date);
-      d.setDate(d.getDate() - 3);
-      return d.toISOString().slice(0, 10);
-    })();
-    const weekTo = (() => {
-      const d = new Date(date);
-      d.setDate(d.getDate() + 3);
-      return d.toISOString().slice(0, 10);
-    })();
+    const weekFrom = addDays(date, -3);
+    const weekTo = addDays(date, 3);
 
     const [profile, logs, activities, weekContext, recentKeySessions] =
       await Promise.all([
@@ -120,8 +113,10 @@ export async function applyRegenerateWorkout({
     });
 
     // Explicit, athlete-confirmed change: overrides a lock and is itself locked.
+    const deps = prescriptionDeps();
+    const before = await deps.loadRow(athleteId, date);
     const saved = await savePrescription(
-      prescriptionDeps(),
+      deps,
       athleteId,
       date,
       {
@@ -135,7 +130,7 @@ export async function applyRegenerateWorkout({
         agentOutput: workout,
         decisionTrace: buildTrace({
           at: new Date().toISOString(), source: "regenerate", intent: "athlete", outcome: "updated",
-          committed: false, confirmed: true, readiness: recovery.readiness,
+          committed: !!before?.committedAt, confirmed: true, readiness: recovery.readiness,
           limits: ctx.limits, applied: ctx.applied, plannedSession: !notes && !!ctx.plannedRequest, fallbackUsed,
           adaptedReason: null, redFlag: ctx.redFlag, model: null, progress: ctx.progressTrace,
         }),

@@ -7,6 +7,7 @@ import { db } from "../../db/client.js";
 import { detectSymptoms } from "../../agents/safety/symptoms.js";
 import { stopItem } from "../../agents/safety/redFlags.js";
 import { stopNotice } from "../../agents/safety/stopNotice.js";
+import { replaceTodayForStop } from "../../agents/safety/stopRxRunner.js";
 import { applyNotebookOps } from "../../agents/notebook/store.js";
 import { loadProfile } from "../../db/loaders.js";
 import { todayFor } from "../../utils/dates.js";
@@ -105,14 +106,18 @@ chat.post("/threads/:threadId/messages", async (c) => {
         // Deterministic stop: pause intensity, tell the athlete plainly, and do not call the LLM.
         const tz = await loadProfile(thread.athlete_id as string).then((p) => p.timezone ?? "UTC").catch(() => "UTC");
         // applyNotebookOps does not throw on a failed insert: inspect the result, and only claim a pause that exists.
-        const opsResult = await applyNotebookOps(thread.athlete_id as string, [{ op: "add", item: stopItem(todayFor(tz, new Date())) }], { actor: "system" }).catch((e) => {
+        const today = todayFor(tz, new Date());
+        const opsResult = await applyNotebookOps(thread.athlete_id as string, [{ op: "add", item: stopItem(today) }], { actor: "system" }).catch((e) => {
           console.warn("[chat] stop item not written:", e instanceof Error ? e.name : "error");
           return null;
         });
         if (opsResult) {
           console.log(`[chat] stop item: applied ${opsResult.applied.length}, rejected [${opsResult.rejected.map((r) => r.reason).join(",")}], failed ${opsResult.failed.length}`);
         }
-        const notice = stopNotice(opsResult);
+        // Replace today's workout before the notice is written, so the notice says what really happened.
+        const replaced = await replaceTodayForStop(thread.athlete_id as string, today);
+        console.log(`[chat] stop replacement: ${replaced}`);
+        const notice = stopNotice(opsResult, replaced);
         await stream.writeSSE({ data: JSON.stringify({ type: "chunk", text: notice }) });
         const { error: persistErr } = await db.from("chat_messages").insert([
           { thread_id: threadId, role: "user", content: body.message },

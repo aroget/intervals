@@ -1,6 +1,6 @@
 // apps/backend/agents/notebook/effects.test.ts
 import { describe, it, expect } from "vitest";
-import { applicableItems, resolveDayEffects, excusedDates, type EffectThresholds } from "./effects.js";
+import { applicableItems, rampLoadSince, resolveDayEffects, excusedDates, type EffectThresholds } from "./effects.js";
 import type { NotebookItem } from "./types.js";
 
 const th: EffectThresholds = { painStopSeverity: 4, painClearSeverity: 2, painClearDays: 2, illnessReturnDays: 3, illnessReturnCapFraction: 0.6 };
@@ -119,5 +119,20 @@ describe("resolveDayEffects: pain hardening", () => {
   it("does not lift a worsening pain item even if its severity is low and it has been untouched", () => {
     const worse = item({ kind: "health", subtype: "pain", severity: 1, trend: "worse", sport: "run", startsOn: "2026-11-20", endsOn: null, updatedAt: "2026-11-25T10:00:00Z" });
     expect(resolveDayEffects([worse], "2026-12-02", th).sportRestrictions).toEqual({ run: ["moderate", "hard"] });
+  });
+});
+
+describe("rampLoadSince + the planning load window", () => {
+  it("reaches back illnessReturnDays + 1 so a just-resolved illness is loaded", () => {
+    expect(rampLoadSince("2026-12-10", th)).toBe("2026-12-06");
+  });
+  it("an illness resolved yesterday still ramps when loaded through the window (DB filter simulated)", () => {
+    const flu = item({ id: "f", kind: "health", subtype: "illness", tags: ["illness"], status: "resolved", startsOn: "2026-12-05", resolvedAt: "2026-12-09T18:00:00Z", updatedAt: "2026-12-09T18:00:00Z" });
+    const since = rampLoadSince("2026-12-10", th);
+    // what loadNotebook(..., { includeInactiveSince }) returns: active OR updated_at >= since
+    const loaded = [flu].filter((i) => i.status === "active" || i.updatedAt.slice(0, 10) >= since);
+    const fx = resolveDayEffects(loaded, "2026-12-10", th);
+    expect(fx.noIntensity).toEqual(["moderate", "hard"]);
+    expect(fx.durationFractionCap).toBe(0.6);
   });
 });

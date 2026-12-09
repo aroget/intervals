@@ -16,6 +16,10 @@ describe("eventDates", () => {
   it("treats end_date_local as exclusive", () => {
     expect(eventDates(ev({ id: 1, category: "NOTE", start_date_local: "2026-10-20T00:00:00", end_date_local: "2026-10-27T00:00:00" }))).toEqual({ startsOn: "2026-10-20", endsOn: "2026-10-26" });
   });
+  it("keeps the last day of a timed multi-day event; midnight ends stay exclusive", () => {
+    expect(eventDates(ev({ id: 1, category: "NOTE", start_date_local: "2026-12-12T09:00:00", end_date_local: "2026-12-14T10:00:00" }))).toEqual({ startsOn: "2026-12-12", endsOn: "2026-12-14" });
+    expect(eventDates(ev({ id: 1, category: "NOTE", start_date_local: "2026-12-12T09:00:00", end_date_local: "2026-12-14T00:00:00" }))).toEqual({ startsOn: "2026-12-12", endsOn: "2026-12-13" });
+  });
   it("uses a single day when there is no end or the end is not after the start", () => {
     expect(eventDates(ev({ id: 1, category: "NOTE", end_date_local: null }))).toEqual({ startsOn: "2026-12-10", endsOn: "2026-12-10" });
     expect(eventDates(ev({ id: 1, category: "NOTE", end_date_local: "2026-12-10T00:00:00" }))).toEqual({ startsOn: "2026-12-10", endsOn: "2026-12-10" });

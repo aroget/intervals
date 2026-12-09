@@ -5,6 +5,7 @@ export interface WeekFunnel {
   prescribed: number;
   excused: number;
   pending: number;
+  unverified: number;
   committed: number;
   commitRate: number | null;
   doneCommitted: number;
@@ -21,9 +22,10 @@ export function weekFunnel(days: FunnelDay[]): WeekFunnel {
   const prescribed = days.length;
   const excused = days.filter((d) => d.state === "excused").length;
   const pending = days.filter((d) => d.state === "pending").length;
-  const live = days.filter((d) => d.state !== "excused" && d.state !== "pending");
+  const unverified = days.filter((d) => d.state === "unverified").length;
+  const live = days.filter((d) => d.state !== "excused" && d.state !== "pending" && d.state !== "unverified");
   const committed = live.filter((d) => d.committed).length;
-  const denom = prescribed - excused - pending;
+  const denom = prescribed - excused - pending - unverified;
   const doneCommitted = live.filter((d) => d.committed && isDone(d.state)).length;
   const missedCommitted = live.filter((d) => d.committed && d.state === "missed").length;
   const given = doneCommitted + missedCommitted;
@@ -31,6 +33,7 @@ export function weekFunnel(days: FunnelDay[]): WeekFunnel {
     prescribed,
     excused,
     pending,
+    unverified,
     committed,
     commitRate: denom > 0 ? committed / denom : null,
     doneCommitted,

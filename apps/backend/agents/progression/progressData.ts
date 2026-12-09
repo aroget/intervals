@@ -9,25 +9,24 @@ import {
   adherenceRates, classifyDay, commitProfile,
   type AdherenceAct, type AdherenceRx, type DayResult, type Reason,
 } from "../../data/processors/adherence.js";
-import { workMinutesAchieved } from "../../data/processors/sessionMatch.js";
 import { loadFtpTestSettings } from "../../settings/loadSettings.js";
 import { isMissingTableError } from "../../settings/missingTable.js";
 import { addDays, daysBetween } from "../../utils/dates.js";
 import { excusedDates } from "../notebook/effects.js";
-import { loadNotebook } from "../notebook/store.js";
+import { loadEffectThresholds, loadNotebook } from "../notebook/store.js";
+import { thresholdValue } from "../../settings/thresholds.js";
 import type { NotebookItem } from "../notebook/types.js";
 import { evaluateFtpTrust, type FtpTrust } from "./ftpTrust.js";
 import { evaluateGap, type GapResult } from "./gapCheck.js";
 import { computeLadder, workMinutes, type KeySession, type LadderEntry } from "./progression.js";
 import { renderProgressContext } from "./progressContext.js";
-import { effectiveToday, interrupted, rxKey } from "./progressLogic.js";
+import { adherenceMemoKey, effectiveToday, forAdherence, interrupted, isAdherenceKeyOf, ladderWorkMinutes, MIN_ADHERENCE_EFFORT_SEC, MIN_LADDER_EFFORT_SEC, rxKey } from "./progressLogic.js";
 
 const WINDOW_DAYS = 90;
 const LADDER_DAYS = 28;
 const INTERRUPTION_DAYS = 14;
 const EFTP_DAYS = 60;
 const EFFORT_DAYS = 56;
-const MIN_ADHERENCE_EFFORT_SEC = 120;
 const MIN_FTP_EFFORT_MIN = 3.5;
 const BLOCK_DAYS = 28;
 const ID_BATCH = 10;
@@ -84,8 +83,8 @@ function memoised<T>(key: string, load: () => Promise<T>): Promise<T> {
   return value;
 }
 
-/** WORK intervals of at least 2 minutes with power, per activity. Filters server-side; pages if a batch hits the row cap. */
-async function loadEfforts(activityIds: string[]): Promise<Map<string, Effort[]>> {
+/** WORK intervals of at least `minSeconds` with power, per activity. Filters server-side; pages if a batch hits the row cap. */
+async function loadEfforts(activityIds: string[], minSeconds: number): Promise<Map<string, Effort[]>> {
   const out = new Map<string, Effort[]>();
   for (let i = 0; i < activityIds.length; i += ID_BATCH) {
     const ids = activityIds.slice(i, i + ID_BATCH);
@@ -95,9 +94,10 @@ async function loadEfforts(activityIds: string[]): Promise<Map<string, Effort[]>
         .select("activity_id, moving_time, average_watts")
         .in("activity_id", ids)
         .eq("interval_type", "WORK")
-        .gte("moving_time", MIN_ADHERENCE_EFFORT_SEC)
+        .gte("moving_time", minSeconds)
         .not("average_watts", "is", null)
         .order("activity_id")
+        .order("id")
         .range(offset, offset + PAGE - 1);
       if (error) throw new Error("activity_intervals");
       const rows = (data ?? []) as { activity_id: string; moving_time: number | null; average_watts: number | null }[];
@@ -159,7 +159,7 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
       .gte("activity_date", from);
     if (error) throw new Error("activities");
     acts = (data ?? []) as ActRow[];
-    efforts = await loadEfforts(acts.map((a) => a.id)).catch((e) => {
+    efforts = await loadEfforts(acts.map((a) => a.id), MIN_LADDER_EFFORT_SEC).catch((e) => {
       console.warn("[progress] intervals unavailable:", errClass(e));
       bundle.incomplete.push("intervals");
       return efforts;
@@ -203,13 +203,15 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
     list.push({
       id: a.id, name: a.name ?? "", pairedEventId: a.paired_event_id, sport: a.sport ?? "", durationSecs: a.duration_secs ?? 0, tss: a.tss,
       intensityFactor: toFraction(a.intensity_factor),
-      efforts: (efforts.get(a.id) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts })),
+      efforts: forAdherence(efforts.get(a.id) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts })),
     });
     byDate.set(a.activity_date, list);
   }
 
   try {
     const excused = excusedDates(bundle.items, from, asOf);
+    const sessionsPerDay = new Map<string, number>();
+    for (const r of rxRows) sessionsPerDay.set(r.workoutDate, (sessionsPerDay.get(r.workoutDate) ?? 0) + 1);
     for (const r of rxRows) {
       if (!r.sport || !r.intensity || r.durationMin === null) continue;
       const phases = ((r.agentOutput as { phases?: AdherenceRx["phases"] } | null)?.phases ?? []) as AdherenceRx["phases"];
@@ -218,7 +220,7 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
         providerEventId: r.providerEventId ?? null, committed: !!r.committedAt, energySystem: r.energySystem,
       };
       bundle.rxByKey.set(rxKey(r.workoutDate, r.sport), rx);
-      bundle.results.push(classifyDay(rx, byDate.get(r.workoutDate) ?? [], { today: asOf, ftp: bundle.profileFtp, excusedByNotebook: excused.has(r.workoutDate), reason: reasons.get(r.workoutDate) ?? null }));
+      bundle.results.push(classifyDay(rx, byDate.get(r.workoutDate) ?? [], { today: asOf, ftp: bundle.profileFtp, excusedByNotebook: excused.has(r.workoutDate), reason: reasons.get(r.workoutDate) ?? null, sessionsThatDay: sessionsPerDay.get(r.workoutDate) ?? 1 }));
     }
   } catch (e) {
     console.warn("[progress] classification failed:", errClass(e));
@@ -232,10 +234,19 @@ export async function loadAdherenceResults(athleteId: string, asOf: string): Pro
   return (await loadAdherenceBundle(athleteId, { asOf })).results;
 }
 
-/** The full adherence bundle for an explicit window (`from` defaults to asOf - 90 days). Memoised per (athlete, asOf, from). */
-export function loadAdherenceBundle(athleteId: string, opts: { asOf: string; from?: string }): Promise<AdherenceBundle> {
+/** The full adherence bundle for an explicit window (`from` defaults to asOf - 90 days). Memoised per (athlete, asOf, from); `fresh` bypasses the memo. */
+export function loadAdherenceBundle(athleteId: string, opts: { asOf: string; from?: string; fresh?: boolean }): Promise<AdherenceBundle> {
   const from = opts.from ?? addDays(opts.asOf, -WINDOW_DAYS);
-  return memoised(`adh|${athleteId}|${opts.asOf}|${from}`, () => computeAdherence(athleteId, { asOf: opts.asOf, from }));
+  const key = adherenceMemoKey(athleteId, opts.asOf, from);
+  if (opts.fresh) memo.delete(key);
+  return memoised(key, () => computeAdherence(athleteId, { asOf: opts.asOf, from }));
+}
+
+/** Drop this athlete's memoised adherence (after a reason tap). Per process only: other serverless instances expire within the TTL. */
+export function invalidateAdherence(athleteId: string): number {
+  let n = 0;
+  for (const k of [...memo.keys()]) if (isAdherenceKeyOf(k, athleteId)) { memo.delete(k); n++; }
+  return n;
 }
 
 /** FTP evidence: Intervals' rolling eFTP of recent bike activities (a JSON-path field, not the whole raw_data) and their hard efforts. */
@@ -255,7 +266,7 @@ async function loadFtpEvidence(athleteId: string, asOf: string): Promise<{ eftp:
     if (Number.isFinite(v) && v > 0) eftp.push({ date: a.activity_date, value: v });
   }
   const effortActs = bike.filter((a) => a.activity_date >= effortFrom);
-  const efforts = await loadEfforts(effortActs.map((a) => a.id)).catch((e) => {
+  const efforts = await loadEfforts(effortActs.map((a) => a.id), MIN_ADHERENCE_EFFORT_SEC).catch((e) => {
     console.warn("[progress] intervals unavailable:", errClass(e));
     return new Map<string, Effort[]>();
   });
@@ -311,21 +322,25 @@ export async function loadProgressInputs(athleteId: string, asOf: string, opts: 
     try {
       const ladderFrom = addDays(asOf, -LADDER_DAYS);
       const keys: KeySession[] = [];
+      const painStopSeverity = await loadEffectThresholds(athleteId).then((t) => t.painStopSeverity).catch(() => thresholdValue("notebook.pain_stop_severity"));
       for (const r of bundle.results) {
         if (r.sessionType !== "key" || r.date < ladderFrom) continue;
         const rx = bundle.rxByKey.get(rxKey(r.date, r.sport));
         if (!rx?.energySystem) continue;
         const act = r.activityId ? bundle.actById.get(r.activityId) : undefined;
         const workPrescribed = workMinutes(rx.phases);
+        // Clearly powered: a bike ride with an intensity factor. Only trusted when the intervals load succeeded.
+        const hadPower = !!act && isBike(act.sport) && act.intensity_factor !== null && !bundle.incomplete.includes("intervals");
         const actualEfforts = act ? (bundle.efforts.get(act.id) ?? []).map((e) => ({ minutes: e.minutes, watts: e.watts })) : [];
         keys.push({
           date: r.date, energySystem: rx.energySystem, sport: r.sport, state: r.state,
           workMinPrescribed: workPrescribed > 0 ? workPrescribed : null,
-          workMinActual: act ? (workMinutesAchieved(rx.phases, actualEfforts, ftp) ?? null) : null,
+          workMinActual: act ? ladderWorkMinutes(rx.phases, actualEfforts, ftp, hadPower) : null,
           rpe: act ? (act.rpe ?? act.session_rpe ?? null) : null,
+          reason: r.reason,
         });
       }
-      out.ladder = computeLadder(keys, { interrupted: interrupted(bundle.items, asOf, INTERRUPTION_DAYS), ftpDiverged });
+      out.ladder = computeLadder(keys, { interrupted: interrupted(bundle.items, asOf, { windowDays: INTERRUPTION_DAYS, painStopSeverity }), ftpDiverged, asOf });
     } catch (e) {
       console.warn("[progress] ladder failed:", errClass(e));
     }

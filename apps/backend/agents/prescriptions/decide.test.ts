@@ -38,6 +38,11 @@ describe("decideWrite", () => {
 });
 
 describe("planDailyWrite", () => {
+  it("does not regenerate a locked rest row with an empty phase under rest constraints", async () => {
+    const { constraintsFromReadiness } = await import("./constraints.js");
+    const ex: ExistingRx = { committedAt: "2026-01-01T00:00:00Z", athleteConfirmedAt: null, providerEventId: null, sport: "rest", durationMin: 0, intensity: "rest", structure: "", phases: [{ durationMin: 0, intensityPct: 0 }] };
+    expect(planDailyWrite(ex, constraintsFromReadiness("rest"), { force: false, isToday: true }).generate).toBe(false);
+  });
   const ok = constraintsFromReadiness("high");
   const low = constraintsFromReadiness("low");
   it("generates when there is no row or it is unlocked (system intent)", () => {

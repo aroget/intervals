@@ -6,7 +6,7 @@ import { explainReview, type WeekReview } from "./weekReview.js";
 const Num = z.number().nullable();
 const Status = z.object({ flag: z.boolean().nullable(), weekN: z.number(), baselineN: z.number() });
 const Funnel = z.object({
-  prescribed: z.number(), excused: z.number(), pending: z.number(), committed: z.number(),
+  prescribed: z.number(), excused: z.number(), pending: z.number(), unverified: z.number().default(0), committed: z.number(),
   commitRate: Num, doneCommitted: z.number(), missedCommitted: z.number(), doneGivenCommit: Num,
   doneUncommitted: z.number(), keyPrescribed: z.number(), keyDone: z.number(),
 });

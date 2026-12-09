@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { CoachOutputSchema } from "../coach/schema.js";
 import { constraintsFromReadiness } from "./constraints.js";
-import { safeFallbackPrescription } from "./fallback.js";
+import { hasLimits, safeFallbackPrescription, shouldUseFallback } from "./fallback.js";
 import { validatePrescription } from "./validate.js";
 
 describe("safeFallbackPrescription", () => {
@@ -30,5 +30,35 @@ describe("safeFallbackPrescription", () => {
       expect(validatePrescription(out, c)).toBeNull();
       expect(out.rationale).toContain("automatic");
     }
+  });
+});
+
+describe("fallback shapes under the structure check", () => {
+  it("every fallback passes validatePrescription under a no-moderate/hard limit", () => {
+    const c = { ...constraintsFromReadiness("high"), noIntensity: ["moderate", "hard"] as ("moderate" | "hard")[] };
+    for (const sport of ["run", "bike", "swim"]) expect(validatePrescription(safeFallbackPrescription(c, sport), c), sport).toBeNull();
+  });
+});
+
+describe("shouldUseFallback", () => {
+  const svErr = Object.assign(new Error("x"), { name: "StructuredValidationError" });
+  const net = new Error("503 upstream");
+  const free = constraintsFromReadiness("high");
+  const low = constraintsFromReadiness("low");
+  it("always falls back on a validation failure when constraints exist", () => {
+    expect(shouldUseFallback(svErr, { constraints: free, anyError: false })).toBe(true);
+    expect(shouldUseFallback(svErr, { constraints: undefined, anyError: true })).toBe(false);
+  });
+  it("falls back on any other error only when the caller asks (daily: safety intent or limits)", () => {
+    expect(shouldUseFallback(net, { constraints: low, anyError: false })).toBe(false);
+    expect(shouldUseFallback(net, { constraints: low, anyError: true })).toBe(true);
+    expect(shouldUseFallback("weird", { constraints: low, anyError: true })).toBe(true);
+  });
+  it("hasLimits is true only when the day restricts something", () => {
+    expect(hasLimits(free)).toBe(false);
+    expect(hasLimits(low)).toBe(true);
+    expect(hasLimits({ ...free, avoidSports: ["run"] })).toBe(true);
+    expect(hasLimits({ ...free, sportRestrictions: { run: ["hard"] } })).toBe(true);
+    expect(hasLimits({ ...free, maxDurationMin: 30 })).toBe(true);
   });
 });

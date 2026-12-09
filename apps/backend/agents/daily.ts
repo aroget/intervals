@@ -14,7 +14,7 @@
  *         compliance-flag columns), goal_milestones.status (sole writer —
  *         blockSummary.ts owns .checkpoints, see its header), agent_memories.
  */
-import { todayFor } from "../utils/dates.js";
+import { addDays, todayFor } from "../utils/dates.js";
 import { buildAthleteContext } from "./planning/athleteContext.js";
 import "dotenv/config";
 import { db } from "../db/client.js";
@@ -44,6 +44,8 @@ import {
   type TrainingQualityResult,
 } from "../data/processors/trainingQuality.js";
 import { runRecoveryAgent } from "./recovery/agent.js";
+import { fallbackRecovery } from "./recovery/fallback.js";
+import { hasLimits } from "./prescriptions/fallback.js";
 import { runPhysioRedFlags } from "./safety/redFlagRunner.js";
 import { maxTier } from "./safety/redFlags.js";
 import { loadWeekSoFar } from "./weekContext.js";
@@ -176,9 +178,7 @@ export async function runDailyAnalysis(
   }
 
   // ── Yesterday's activity (for recovery context) ───────────────────────────
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+  const yesterdayStr = addDays(today, -1);
 
   const yesterdayActivityForRecovery =
     activities.find((a) => a.activityDate === yesterdayStr) ?? null;
@@ -222,48 +222,57 @@ export async function runDailyAnalysis(
 
   metrics.trainingQuality = trainingQuality;
 
+  // ── Physiological red flags (best-effort, never throws; runs before the recovery LLM) ────────────────────
+  // Writes the red-flag notebook item (if any) so later constraint composition sees it; the tier is kept for the decision trace.
+  const redFlag = await runPhysioRedFlags(athleteId, logs, today, profile.timezone ?? "UTC");
+
   // ── Recovery Agent (skip if analysis already exists) ──────────────────────
   let recovery: RecoveryOutput;
+  let recoveryFailed = false;
   if (existingAnalysis) {
     console.log(
       "[daily] Reusing existing recovery analysis, running coach only",
     );
     recovery = existingAnalysis.agentOutput as RecoveryOutput;
   } else {
-    recovery = await runRecoveryAgent(
-      metrics,
-      today,
-      yesterdayActivityForRecovery
-        ? {
-            sport: yesterdayActivityForRecovery.sport,
-            durationSecs: yesterdayActivityForRecovery.durationSecs ?? null,
-            tss: yesterdayActivityForRecovery.tss ?? null,
-            intensityFactor:
-              yesterdayActivityForRecovery.intensityFactor ?? null,
-            avgHr: yesterdayActivityForRecovery.avgHr ?? null,
-          }
-        : null,
-      profile.coachingNotes,
-      recoveryPatterns,
-    );
+    try {
+      recovery = await runRecoveryAgent(
+        metrics,
+        today,
+        yesterdayActivityForRecovery
+          ? {
+              sport: yesterdayActivityForRecovery.sport,
+              durationSecs: yesterdayActivityForRecovery.durationSecs ?? null,
+              tss: yesterdayActivityForRecovery.tss ?? null,
+              intensityFactor:
+                yesterdayActivityForRecovery.intensityFactor ?? null,
+              avgHr: yesterdayActivityForRecovery.avgHr ?? null,
+            }
+          : null,
+        profile.coachingNotes,
+        recoveryPatterns,
+      );
+    } catch (err) {
+      console.warn("[daily] Recovery agent failed; planning with conservative readiness:", err instanceof Error ? err.name : "error");
+      recovery = fallbackRecovery();
+      recoveryFailed = true;
+    }
     console.log(
       `[daily] Recovery: ${recovery.readiness} (confidence: ${recovery.confidence})`,
     );
 
-    await db.from("daily_analyses").insert({
-      athlete_id: athleteId,
-      analysis_date: today,
-      readiness_score: metrics.readinessScore,
-      hrv_trend: metrics.hrvTrend,
-      training_quality: trainingQuality ?? null,
-      agent_output: recovery,
-      model_used: MODEL,
-    });
+    if (!recoveryFailed) {
+      await db.from("daily_analyses").insert({
+        athlete_id: athleteId,
+        analysis_date: today,
+        readiness_score: metrics.readinessScore,
+        hrv_trend: metrics.hrvTrend,
+        training_quality: trainingQuality ?? null,
+        agent_output: recovery,
+        model_used: MODEL,
+      });
+    }
   }
-
-  // ── Physiological red flags (best-effort, never throws) ────────────────────
-  // Writes the red-flag notebook item (if any) so later constraint composition sees it; the tier is kept for the decision trace.
-  const redFlag = await runPhysioRedFlags(athleteId, logs, today);
 
   // ── Yesterday's compliance ─────────────────────────────────────────────────
   // (yesterdayStr already computed above for recovery context)
@@ -442,7 +451,7 @@ export async function runDailyAnalysis(
     applied: ctx.applied,
     plannedSession: !!ctx.plannedRequest,
     adaptedReason: plan.reason,
-    redFlag: maxTier(redFlag.tier, ctx.redFlag),
+    redFlag: redFlag.acknowledged ? ctx.redFlag : maxTier(redFlag.tier, ctx.redFlag),
     model: MODEL,
   };
 
@@ -497,6 +506,7 @@ export async function runDailyAnalysis(
     onFallback: () => {
       fallbackUsed = true;
     },
+    fallbackOnAnyError: recoveryFailed || plan.intent === "safety" || hasLimits(constraints),
   });
   console.log(
     `[daily] Workout: ${workout.durationMin}min ${workout.sport} (${workout.intensity})`,
@@ -538,17 +548,20 @@ export async function runDailyAnalysis(
   }
 
   // ── Store in semantic memory ───────────────────────────────────────────────
-  const memorySummary = `${today}: ${recovery.summary} Workout prescribed: ${workout.durationMin}min ${workout.sport} (${workout.intensity}). ${workout.rationale}`;
-  try {
-    await storeMemory(athleteId, "analysis", memorySummary, {
-      date: today,
-      readiness: recovery.readiness,
-    });
-  } catch (err) {
-    console.warn(
-      "[daily] Semantic memory storage failed (non-fatal):",
-      (err as Error).message,
-    );
+  // Skip when the recovery text is a stand-in (recoveryFailed).
+  if (!recoveryFailed) {
+    const memorySummary = `${today}: ${recovery.summary} Workout prescribed: ${workout.durationMin}min ${workout.sport} (${workout.intensity}). ${workout.rationale}`;
+    try {
+      await storeMemory(athleteId, "analysis", memorySummary, {
+        date: today,
+        readiness: recovery.readiness,
+      });
+    } catch (err) {
+      console.warn(
+        "[daily] Semantic memory storage failed (non-fatal):",
+        (err as Error).message,
+      );
+    }
   }
 
   console.log("[daily] Complete");
@@ -593,9 +606,7 @@ export async function replanWeekWorkouts(
   const startDate = fromDate ?? todayFor(profile.timezone ?? "UTC", new Date());
   const dates: string[] = [];
   for (let i = 0; i < days; i++) {
-    const d = new Date(startDate);
-    d.setDate(d.getDate() + i);
-    dates.push(d.toISOString().slice(0, 10));
+    dates.push(addDays(startDate, i));
   }
   const latestAnalysis = recentAnalyses[0] ?? null;
 

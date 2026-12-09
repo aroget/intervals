@@ -44,6 +44,10 @@ export const THRESHOLDS = {
   "redflag.hrv_soft_sd": { default: 1.5, bounds: [0.5, 3], safety: "lower_is_safer" },
   "redflag.hrv_soft_days": { default: 5, bounds: [1, 14], safety: "lower_is_safer" },
   "redflag.soft_to_hard_days": { default: 7, bounds: [1, 14], safety: "lower_is_safer" },
+  // How long an athlete's clear of a PHYSIOLOGICAL hard flag holds while markers do not get worse (0 = never; settings can only shorten).
+  "redflag.ack_days": { default: 3, bounds: [0, 7], safety: "lower_is_safer" },
+  "redflag.ack_rhr_margin_bpm": { default: 2, bounds: [0, 5], safety: "lower_is_safer" },
+  "redflag.ack_hrv_margin_pct": { default: 10, bounds: [0, 20], safety: "lower_is_safer" },
   // More than this many excused days in a 4-week block prompts a check-in.
   "notebook.excused_days_checkin": { default: 7, levels: { beginner: 5 } },
   // Weekly review (Phase 4). Defaults pending coach review; none of these can loosen a safety limit.

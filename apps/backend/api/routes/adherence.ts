@@ -5,8 +5,8 @@ import { z } from "zod";
 import { db } from "../../db/client.js";
 import { loadPrescribedWorkouts, loadProfile } from "../../db/loaders.js";
 import { applyNotebookOps } from "../../agents/notebook/store.js";
-import { loadAdherenceResults } from "../../agents/progression/progressData.js";
-import { unresolvedDays } from "../../data/processors/adherence.js";
+import { invalidateAdherence, loadAdherenceBundle } from "../../agents/progression/progressData.js";
+import { tapDays } from "../../data/processors/adherence.js";
 import { isIsoDate, todayFor } from "../../utils/dates.js";
 
 const adherence = new Hono();
@@ -43,8 +43,9 @@ adherence.get("/:athleteId/unresolved", async (c) => {
   try {
     const profile = await loadProfile(athleteId);
     const today = todayFor(profile.timezone ?? "UTC", new Date());
-    const results = await loadAdherenceResults(athleteId, today);
-    const missed = unresolvedDays(results, today, window).slice(0, MAX_DAYS);
+    const bundle = await loadAdherenceBundle(athleteId, { asOf: today, fresh: true });
+    if (bundle.incomplete.length) return c.json({ days: [], incomplete: true });
+    const missed = tapDays(bundle, today, window, MAX_DAYS);
     if (!missed.length) return c.json({ days: [] });
 
     const dates = missed.map((d) => d.date);
@@ -55,7 +56,7 @@ adherence.get("/:athleteId/unresolved", async (c) => {
       .in("activity_date", dates);
     if (error) throw new Error("activities query failed");
     const rx = await loadPrescribedWorkouts(athleteId, { from: dates[dates.length - 1], to: dates[0] });
-    const rxMin = new Map(rx.map((r) => [r.workoutDate, r.durationMin]));
+    const rxMin = new Map(rx.map((r) => [`${r.workoutDate}|${r.sport}`, r.durationMin]));
     const byDate = new Map<string, ActRow[]>();
     for (const a of (data ?? []) as ActRow[]) byDate.set(a.activity_date, [...(byDate.get(a.activity_date) ?? []), a]);
 
@@ -64,7 +65,8 @@ adherence.get("/:athleteId/unresolved", async (c) => {
         date: d.date,
         sport: d.sport,
         intensity: d.intensity,
-        durationMin: rxMin.get(d.date) ?? null,
+        durationMin: rxMin.get(`${d.date}|${d.sport}`) ?? null,
+        unverified: d.state === "unverified",
         candidates: (byDate.get(d.date) ?? []).map((a) => ({
           id: a.id,
           name: a.name ?? "",
@@ -115,6 +117,7 @@ adherence.post("/:athleteId/reason", async (c) => {
       if (isMissingTable(error)) return c.json(TABLE_MISSING, 503);
       throw new Error("day_reasons upsert failed");
     }
+    invalidateAdherence(athleteId);
 
     if (reason === "sick") {
       const result = await applyNotebookOps(

@@ -3,7 +3,7 @@
 import { renderNotebookBlock } from "../chat/notebookContext.js";
 import { composeDayContext, type DayContext } from "../prescriptions/dayContext.js";
 import type { Readiness } from "../prescriptions/constraints.js";
-import { loadEffectThresholds, loadNotebook } from "../notebook/store.js";
+import { loadEffectThresholds, loadPlanningNotebook } from "../notebook/store.js";
 import { redFlagFromItems, type Tier } from "../safety/redFlags.js";
 import { buildProgressContext } from "../progression/progressData.js";
 import { ftpTestSection } from "../progression/progressContext.js";
@@ -22,12 +22,11 @@ export interface AthleteDayContext extends DayContext {
 export async function buildAthleteContext(athleteId: string, date: string, readiness: Readiness, todayMaxMin: number): Promise<AthleteDayContext> {
   // FAIL CLOSED: a notebook/threshold read error must propagate. Silently planning without the notebook would drop every
   // limit (including a hard chest-pain stop). Only the chat tail is optional context.
-  const [items, th, tail] = await Promise.all([
-    loadNotebook(athleteId),
-    loadEffectThresholds(athleteId),
-    loadChatTail(athleteId).catch(() => null),
-  ]);
-  const day = composeDayContext(items, th, date, readiness, todayMaxMin);
+  const [th, tail] = await Promise.all([loadEffectThresholds(athleteId), loadChatTail(athleteId).catch(() => null)]);
+  // Recently resolved/expired items only feed the effects (illness return ramp); everything shown or counted uses active items.
+  const all = await loadPlanningNotebook(athleteId, date, th);
+  const items = all.filter((i) => i.status === "active");
+  const day = composeDayContext(all, th, date, readiness, todayMaxMin);
   const sections: string[] = [];
   if (day.limits.length) sections.push(`HARD LIMITS TODAY (a workout that breaks any of these is rejected and replaced):\n${day.limits.map((l) => `- ${l}`).join("\n")}`);
   if (day.planned) sections.push(`THE ATHLETE PLANNED THIS SESSION FOR TODAY: ${day.planned.durationMin} min ${day.planned.intensity} ${day.planned.sport}. Use it as the session unless it conflicts with a hard limit.`);
