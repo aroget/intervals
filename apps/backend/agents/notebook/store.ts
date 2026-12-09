@@ -111,7 +111,8 @@ export async function loadEffectThresholds(athleteId: string): Promise<EffectThr
 
 export async function expireNotebook(athleteId: string, today: string): Promise<number> {
   const items = await loadNotebook(athleteId);
-  const ids = expiredItemIds(items, today);
+  const th = await loadEffectThresholds(athleteId);
+  const ids = expiredItemIds(items, today, th.illnessReturnDays);
   if (!ids.length) return 0;
   const now = new Date().toISOString();
   const { data, error } = await db

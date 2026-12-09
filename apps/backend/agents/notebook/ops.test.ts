@@ -101,6 +101,19 @@ describe("expiredItemIds", () => {
     ];
     expect(expiredItemIds(items, "2026-12-01")).toEqual(["a"]);
   });
+
+  it("expires lapsed system/calendar/ui health items after the grace, never chat ones or open-ended flags", () => {
+    const soft = item({ id: ID1, kind: "health", source: "system", tags: ["red_flag_soft"], startsOn: "2026-11-20", endsOn: "2026-11-21" });
+    const cal = item({ id: ID2, kind: "health", subtype: "illness", source: "intervals_calendar", startsOn: "2026-11-27", endsOn: "2026-11-28" });
+    const chat = item({ id: "33333333-3333-4333-8333-333333333333", kind: "health", source: "chat", endsOn: "2026-11-01" });
+    const hard = item({ id: "44444444-4444-4444-8444-444444444444", kind: "health", source: "system", tags: ["red_flag"], endsOn: null });
+    const ui = item({ id: "55555555-5555-4555-8555-555555555555", kind: "health", source: "ui", endsOn: "2026-11-28" });
+    const ext = item({ id: "66666666-6666-4666-8666-666666666666", kind: "health", source: "extractor", endsOn: "2026-11-01" });
+    expect(expiredItemIds([soft, cal, chat, hard], "2026-12-01", 3)).toEqual([ID1]);
+    expect(expiredItemIds([soft, cal, chat, hard], "2026-12-02", 3)).toEqual([ID1, ID2]);
+    expect(expiredItemIds([ui, ext], "2026-12-02", 3)).toEqual([ui.id]);
+    expect(expiredItemIds([cal], "2026-12-01", 0)).toEqual([ID2]);
+  });
 });
 
 describe("hardening: evidence quoting", () => {

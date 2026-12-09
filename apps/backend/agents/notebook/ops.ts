@@ -281,7 +281,18 @@ export function planNotebookOps(
   return { changes, rejected };
 }
 
-/** Active, non-health items whose end date is before `today`. Health items are cleared only by the athlete. */
-export function expiredItemIds(items: NotebookItem[], today: string): string[] {
-  return items.filter((i) => i.status === "active" && i.kind !== "health" && i.endsOn !== null && i.endsOn < today).map((i) => i.id);
+/**
+ * Active items whose end date has passed. Non-health items expire the day after their end. Health items with an exact,
+ * rule- or athlete-set end (system, calendar, notebook page) expire `healthGraceDays` days later (the illness return ramp);
+ * chat/extractor health items are cleared only by the athlete; open-ended items never expire.
+ */
+export function expiredItemIds(items: NotebookItem[], today: string, healthGraceDays = 0): string[] {
+  return items
+    .filter((i) => {
+      if (i.status !== "active" || i.endsOn === null) return false;
+      if (i.kind !== "health") return i.endsOn < today;
+      if (i.source === "chat" || i.source === "extractor") return false;
+      return i.endsOn < addDays(today, -healthGraceDays);
+    })
+    .map((i) => i.id);
 }
