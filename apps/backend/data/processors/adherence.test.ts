@@ -16,6 +16,14 @@ describe("classifyDay", () => {
     const r = classifyDay(rx(), [act({ id: "a9" })], ctx({ reason: { reason: "did_differently", activityId: "a9" } }));
     expect(r).toMatchObject({ state: "done_manual", activityId: "a9", reason: "did_differently" });
   });
+  it("on a two-session day did_differently completes only the matching sport", () => {
+    const ride = act({ id: "r1", sport: "Ride", name: "Zwift" });
+    const c = ctx({ sessionsThatDay: 2, reason: { reason: "did_differently", activityId: "r1" } });
+    expect(classifyDay(rx({ sport: "bike" }), [ride], c)).toMatchObject({ state: "done_manual", activityId: "r1" });
+    expect(classifyDay(rx({ sport: "run" }), [ride], c).state).toBe("missed");
+    // single-session day keeps the old behaviour
+    expect(classifyDay(rx({ sport: "run" }), [ride], { ...c, sessionsThatDay: 1 }).state).toBe("done_manual");
+  });
   it("uses Intervals pairing when the workout was pushed", () => {
     const r = classifyDay(rx({ committed: true, providerEventId: "e1" }), [act({ pairedEventId: "e1" })], ctx());
     expect(r).toMatchObject({ state: "done_paired", confidence: "high", actualMin: 60 });

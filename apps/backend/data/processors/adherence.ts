@@ -2,6 +2,7 @@
 // Pure: did the athlete do the prescribed session? Independent of whether it was pushed to Intervals.icu.
 import { eventNameFor } from "../intervals/commit.js";
 import { addDays } from "../../utils/dates.js";
+import { canonicalSport } from "../../utils/sport.js";
 import { matchSession, type ActForMatch, type RxForMatch } from "./sessionMatch.js";
 
 export type DayState = "done_manual" | "done_paired" | "done_named" | "done_estimated" | "excused" | "missed" | "pending" | "unverified";
@@ -42,7 +43,7 @@ const minutes = (a: AdherenceAct) => Math.round(a.durationSecs / 60);
 export function classifyDay(
   rx: AdherenceRx,
   actsOnDate: AdherenceAct[],
-  ctx: { today: string; ftp: number | null; excusedByNotebook: boolean; reason: { reason: Reason; activityId: string | null } | null },
+  ctx: { today: string; ftp: number | null; excusedByNotebook: boolean; reason: { reason: Reason; activityId: string | null } | null; sessionsThatDay?: number },
 ): DayResult {
   const base = { date: rx.date, sessionType: rx.sessionType, sport: rx.sport, intensity: rx.intensity };
   const done = (state: DayState, a: AdherenceAct, confidence: "high" | "probable"): DayResult => ({
@@ -51,7 +52,10 @@ export function classifyDay(
 
   if (ctx.reason?.reason === "did_differently" && ctx.reason.activityId) {
     const picked = actsOnDate.find((a) => a.id === ctx.reason!.activityId);
-    return picked ? done("done_manual", picked, "high") : { ...base, state: "done_manual", reason: "did_differently", activityId: ctx.reason.activityId, actualMin: null, confidence: "high" };
+    if (!picked) return { ...base, state: "done_manual", reason: "did_differently", activityId: ctx.reason.activityId, actualMin: null, confidence: "high" };
+    // One tap per day: on a two-session day the picked activity only completes the session of its own sport.
+    if ((ctx.sessionsThatDay ?? 1) <= 1 || canonicalSport(picked.sport) === canonicalSport(rx.sport)) return done("done_manual", picked, "high");
+    actsOnDate = actsOnDate.filter((a) => a.id !== picked.id);
   }
   if (rx.committed && rx.providerEventId) {
     const paired = actsOnDate.find((a) => a.pairedEventId === rx.providerEventId);

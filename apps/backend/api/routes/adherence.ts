@@ -56,7 +56,7 @@ adherence.get("/:athleteId/unresolved", async (c) => {
       .in("activity_date", dates);
     if (error) throw new Error("activities query failed");
     const rx = await loadPrescribedWorkouts(athleteId, { from: dates[dates.length - 1], to: dates[0] });
-    const rxMin = new Map(rx.map((r) => [r.workoutDate, r.durationMin]));
+    const rxMin = new Map(rx.map((r) => [`${r.workoutDate}|${r.sport}`, r.durationMin]));
     const byDate = new Map<string, ActRow[]>();
     for (const a of (data ?? []) as ActRow[]) byDate.set(a.activity_date, [...(byDate.get(a.activity_date) ?? []), a]);
 
@@ -65,7 +65,7 @@ adherence.get("/:athleteId/unresolved", async (c) => {
         date: d.date,
         sport: d.sport,
         intensity: d.intensity,
-        durationMin: rxMin.get(d.date) ?? null,
+        durationMin: rxMin.get(`${d.date}|${d.sport}`) ?? null,
         unverified: d.state === "unverified",
         candidates: (byDate.get(d.date) ?? []).map((a) => ({
           id: a.id,

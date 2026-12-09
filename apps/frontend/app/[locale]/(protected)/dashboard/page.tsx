@@ -331,14 +331,14 @@ function MissedSessions() {
           .filter(Boolean)
           .join(", ");
         return (
-          <div key={d.date} className="space-y-2">
+          <div key={`${d.date}|${d.sport}`} className="space-y-2">
             <div className="text-sm font-medium text-text">
               {label} — {detail}
             </div>
             {d.unverified && (
               <p className="text-xs text-muted">{t("unverified")}</p>
             )}
-            {picking === d.date ? (
+            {picking === `${d.date}|${d.sport}` ? (
               <div className="space-y-2">
                 <p className="text-xs text-muted">{t("pick")}</p>
                 <div className="flex flex-wrap gap-2">
@@ -364,7 +364,7 @@ function MissedSessions() {
                     disabled={busy}
                     onClick={() =>
                       r === "did_differently"
-                        ? setPicking(d.date)
+                        ? setPicking(`${d.date}|${d.sport}`)
                         : send(d.date, r)
                     }
                     className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-border text-muted hover:text-text hover:bg-[var(--bg-assistant)] transition-colors disabled:opacity-50"

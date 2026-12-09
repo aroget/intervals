@@ -210,6 +210,8 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
 
   try {
     const excused = excusedDates(bundle.items, from, asOf);
+    const sessionsPerDay = new Map<string, number>();
+    for (const r of rxRows) sessionsPerDay.set(r.workoutDate, (sessionsPerDay.get(r.workoutDate) ?? 0) + 1);
     for (const r of rxRows) {
       if (!r.sport || !r.intensity || r.durationMin === null) continue;
       const phases = ((r.agentOutput as { phases?: AdherenceRx["phases"] } | null)?.phases ?? []) as AdherenceRx["phases"];
@@ -218,7 +220,7 @@ async function computeAdherence(athleteId: string, opts: { asOf: string; from?: 
         providerEventId: r.providerEventId ?? null, committed: !!r.committedAt, energySystem: r.energySystem,
       };
       bundle.rxByKey.set(rxKey(r.workoutDate, r.sport), rx);
-      bundle.results.push(classifyDay(rx, byDate.get(r.workoutDate) ?? [], { today: asOf, ftp: bundle.profileFtp, excusedByNotebook: excused.has(r.workoutDate), reason: reasons.get(r.workoutDate) ?? null }));
+      bundle.results.push(classifyDay(rx, byDate.get(r.workoutDate) ?? [], { today: asOf, ftp: bundle.profileFtp, excusedByNotebook: excused.has(r.workoutDate), reason: reasons.get(r.workoutDate) ?? null, sessionsThatDay: sessionsPerDay.get(r.workoutDate) ?? 1 }));
     }
   } catch (e) {
     console.warn("[progress] classification failed:", errClass(e));
