@@ -7,9 +7,9 @@ export const K1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; // knee pain
 export const C1 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"; // work trip
 export const S1 = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"; // flu
 
-const KNEE: Partial<NotebookItem> = { id: K1, kind: "health", subtype: "pain", summary: "Left knee pain", startsOn: "2026-11-29", endsOn: null, severity: 5, sport: "run" };
+export const KNEE: Partial<NotebookItem> = { id: K1, kind: "health", subtype: "pain", summary: "Left knee pain", startsOn: "2026-11-29", endsOn: null, severity: 5, sport: "run" };
 const TRIP: Partial<NotebookItem> = { id: C1, kind: "constraint", summary: "Away for work", startsOn: "2026-12-03", endsOn: "2026-12-05" };
-const FLU: Partial<NotebookItem> = { id: S1, kind: "health", subtype: "illness", summary: "Flu with fever", startsOn: "2026-11-30", endsOn: null, severity: 5, tags: ["illness"] };
+export const FLU: Partial<NotebookItem> = { id: S1, kind: "health", subtype: "illness", summary: "Flu with fever", startsOn: "2026-11-30", endsOn: null, severity: 5, tags: ["illness"] };
 
 const BER = "Europe/Berlin";
 const T = "2026-12-01T10:00:00Z";
