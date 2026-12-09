@@ -84,7 +84,7 @@ for (const w of GENERIC_MORE) GENERIC.add(w);
 // Ambiguous words ("back on the bike", "cold outside") only count when the quote also states a condition.
 const AMBIGUOUS = new Set(["back", "cold", "head", "hot"]);
 const STATE_RE = /\b(pain\w*|hurt\w*|ache\w*|sore\w*|fine|better|healed|cured|gone|recovered|no longer)\b|nicht mehr/i;
-const identityWords = (s: string) => new Set([...contentWords(s)].filter((w) => !GENERIC.has(w)));
+export const identityWords = (s: string) => new Set([...contentWords(s)].filter((w) => !GENERIC.has(w)));
 
 /**
  * The quote must be about this item. Strict (resolve / loosening): it shares a specific (non-generic) word with the item.
@@ -184,8 +184,15 @@ export function planNotebookOps(
         return;
       }
       const text = normText(withSeverity.summary);
+      // A retried extraction re-adds the same fact reworded: same extractor source message + kind/subtype/sport + a shared identity word.
+      // (extractor.ts stamps every add of a batch with the batch's last athlete message time, hence the subject check.)
+      const sameSource = (e: NotebookItem) =>
+        withSeverity.source === "extractor" && e.source === "extractor" && !!withSeverity.sourceThreadId && e.sourceThreadId === withSeverity.sourceThreadId &&
+        !!withSeverity.sourceMessageAt && !!e.sourceMessageAt && Date.parse(e.sourceMessageAt) === Date.parse(withSeverity.sourceMessageAt) &&
+        e.kind === withSeverity.kind && (e.subtype ?? null) === (withSeverity.subtype ?? null) && (e.sport ?? null) === (withSeverity.sport ?? null) &&
+        [...identityWords(withSeverity.summary)].some((w) => identityWords(e.summary).has(w));
       const dupExisting = [...working.values()].find(
-        (e) => e.status === "active" && e.kind === withSeverity.kind && normText(e.summary) === text && overlaps(e.startsOn, e.endsOn, withSeverity.startsOn, withSeverity.endsOn),
+        (e) => e.status === "active" && ((e.kind === withSeverity.kind && normText(e.summary) === text && overlaps(e.startsOn, e.endsOn, withSeverity.startsOn, withSeverity.endsOn)) || sameSource(e)),
       );
       if (dupExisting) {
         rejected.push({ index, reason: "duplicate", existingId: dupExisting.id });

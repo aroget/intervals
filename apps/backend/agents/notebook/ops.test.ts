@@ -357,3 +357,20 @@ describe("A5 fix round 1", () => {
     expect(isLoosening(k, { effects: reordered })).toBe(false);
   });
 });
+
+describe("planNotebookOps: extractor retry dedupe", () => {
+it("rejects a reworded extractor add from the same source message as a duplicate", () => {
+  const T = "99999999-9999-4999-8999-999999999999";
+  const existing = item({ kind: "health", subtype: "pain", sport: "run", summary: "Left knee pain after downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00+00:00", startsOn: "2026-11-29", endsOn: null });
+  const op = { op: "add", item: { kind: "health", subtype: "pain", sport: "run", summary: "Knee hurts since the downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-29", severity: 5 } };
+  expect(planNotebookOps([existing], [op], ctx).rejected[0]).toMatchObject({ reason: "duplicate", existingId: ID1 });
+  const other = { ...op, item: { ...op.item, sourceMessageAt: "2026-12-01T11:00:00Z" } };
+  expect(planNotebookOps([existing], [other], ctx).rejected).toEqual([]);
+});
+it("does not treat a different fact from the same batch as a duplicate (every add carries the batch's last message time)", () => {
+  const T = "99999999-9999-4999-8999-999999999999";
+  const knee = item({ kind: "health", subtype: "pain", sport: "run", summary: "Left knee pain after downhill run", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-29", endsOn: null });
+  const achilles = { op: "add", item: { kind: "health", subtype: "pain", sport: "run", summary: "Achilles pain", source: "extractor", sourceThreadId: T, sourceMessageAt: "2026-12-01T10:00:00Z", startsOn: "2026-11-30", severity: 5 } };
+  expect(planNotebookOps([knee], [achilles], ctx).rejected).toEqual([]);
+});
+});
