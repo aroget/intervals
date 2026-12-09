@@ -8,11 +8,19 @@ import { buildTrace } from "../prescriptions/trace.js";
 
 export const STOP_REASON = "a symptom was reported in chat";
 
-/** Today's prescription counts as already done only when a completed activity of the same canonical sport exists today. */
-export function sessionDoneToday(rxSport: string | null, activitySports: (string | null)[]): boolean {
+const DONE_FRACTION = 0.6;
+const DONE_MIN_WITHOUT_PLAN = 20;
+
+/**
+ * Today's prescription counts as already done only when same-sport activities today add up to at least 60% of its
+ * prescribed duration (or 20 min when it has none). An activity without a duration does not count.
+ */
+export function sessionDoneToday(rxSport: string | null, rxDurationMin: number | null, activities: { sport: string | null; minutes: number | null }[]): boolean {
   const want = canonicalSport(rxSport);
   if (!want) return false;
-  return activitySports.some((s) => canonicalSport(s) === want);
+  const total = activities.filter((a) => canonicalSport(a.sport) === want && a.minutes !== null && a.minutes > 0).reduce((n, a) => n + (a.minutes as number), 0);
+  const need = rxDurationMin !== null && rxDurationMin > 0 ? rxDurationMin * DONE_FRACTION : DONE_MIN_WITHOUT_PLAN;
+  return total >= need;
 }
 
 /** doneToday: the athlete already completed a session today; it cannot be undone, so nothing is rewritten. */

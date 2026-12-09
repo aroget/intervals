@@ -11,11 +11,12 @@ import type { StopReplace } from "./stopNotice.js";
 const RECONCILE_WAIT_MS = 5_000;
 
 /** A stop must fail towards safety: on a lookup error treat the day as not done (and replace). */
-async function doneToday(athleteId: string, today: string, rxSport: string | null): Promise<boolean> {
+async function doneToday(athleteId: string, today: string, rxSport: string | null, rxMin: number | null): Promise<boolean> {
   try {
-    const { data, error } = await db.from("activities").select("sport").eq("athlete_id", athleteId).eq("activity_date", today);
+    const { data, error } = await db.from("activities").select("sport, duration_secs").eq("athlete_id", athleteId).eq("activity_date", today);
     if (error) throw new Error("lookup");
-    return sessionDoneToday(rxSport, ((data ?? []) as { sport: string | null }[]).map((a) => a.sport));
+    const acts = ((data ?? []) as { sport: string | null; duration_secs: number | null }[]).map((a) => ({ sport: a.sport, minutes: a.duration_secs === null ? null : a.duration_secs / 60 }));
+    return sessionDoneToday(rxSport, rxMin, acts);
   } catch (e) {
     console.warn("[chat] stop done-today lookup failed:", e instanceof Error ? e.name : "error");
     return false;
@@ -27,7 +28,7 @@ export async function replaceTodayForStop(athleteId: string, today: string): Pro
     const deps = prescriptionDeps();
     const row = await deps.loadRow(athleteId, today);
     if (!row || row.intensity === null || row.intensity === "rest") return "none";
-    const done = await doneToday(athleteId, today, row.sport);
+    const done = await doneToday(athleteId, today, row.sport, row.durationMin);
     const content = planStopReplacement(row, new Date().toISOString(), done);
     if (!content) return done ? "done_already" : "none";
     const saved = await savePrescription(deps, athleteId, today, content, { intent: "safety", source: "safety_stop", adaptedReason: STOP_REASON });

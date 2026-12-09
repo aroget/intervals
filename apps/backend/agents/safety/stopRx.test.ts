@@ -8,12 +8,19 @@ import { safeFallbackPrescription } from "../prescriptions/fallback.js";
 const row = (o: Partial<ExistingRx> = {}): ExistingRx => ({ committedAt: null, athleteConfirmedAt: null, providerEventId: null, sport: "bike", durationMin: 60, intensity: "hard", ...o });
 
 describe("sessionDoneToday", () => {
-  it("is done only for the same canonical sport", () => {
-    expect(sessionDoneToday("bike", ["Ride"])).toBe(true);
-    expect(sessionDoneToday("bike", ["Run"])).toBe(false);
-    expect(sessionDoneToday(null, ["Ride"])).toBe(false);
-    expect(sessionDoneToday("bike", [])).toBe(false);
-    expect(sessionDoneToday("bike", [null])).toBe(false);
+  const a = (sport: string | null, minutes: number | null) => ({ sport, minutes });
+  it("needs the same sport and enough minutes", () => {
+    expect(sessionDoneToday("bike", 60, [a("Ride", 20)])).toBe(false);
+    expect(sessionDoneToday("bike", 60, [a("Ride", 40)])).toBe(true);
+    expect(sessionDoneToday("bike", 60, [a("Ride", 25), a("Ride", 25)])).toBe(true);
+    expect(sessionDoneToday("bike", 60, [a("Ride", null)])).toBe(false);
+    expect(sessionDoneToday("bike", 60, [a("Run", 90)])).toBe(false);
+    expect(sessionDoneToday(null, 60, [a("Ride", 90)])).toBe(false);
+    expect(sessionDoneToday("bike", 60, [])).toBe(false);
+  });
+  it("without a prescribed duration, 20 minutes of the same sport counts", () => {
+    expect(sessionDoneToday("bike", null, [a("Ride", 19)])).toBe(false);
+    expect(sessionDoneToday("bike", null, [a("Ride", 20)])).toBe(true);
   });
 });
 
