@@ -48,6 +48,9 @@ describe("renderProgressContext", () => {
 });
 
 describe("ftpTestSection", () => {
+  it("does not promise a ladder reset", () => {
+    expect(ftpTestSection({ testToday: true, testTomorrow: false, yesterdayWasTest: false }).join(" ")).not.toMatch(/reset/i);
+  });
   it("is empty when no test is near", () => {
     expect(ftpTestSection({ testToday: false, testTomorrow: false, yesterdayWasTest: false })).toEqual([]);
   });
