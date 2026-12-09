@@ -32,7 +32,7 @@ export async function loadNotebook(athleteId: string, opts: { includeInactiveSin
 export async function applyNotebookOps(
   athleteId: string,
   ops: unknown[],
-  opts: { actor: Actor; athleteMessages?: string[]; today?: string },
+  opts: { actor: Actor; athleteMessages?: string[]; today?: string; extractionWindowStart?: string | null },
 ): Promise<{ applied: { index: number; type: string; id: string }[]; rejected: RejectedOp[]; failed: { index: number; error: string }[] }> {
   const profile = await loadProfile(athleteId);
   const today = opts.today ?? todayFor(profile.timezone ?? "UTC", new Date());
@@ -43,6 +43,7 @@ export async function applyNotebookOps(
     actor: opts.actor,
     athleteMessages: opts.athleteMessages ?? [],
     evidenceMinSeverity,
+    extractionWindowStart: opts.extractionWindowStart ?? null,
   });
 
   const applied: { index: number; type: string; id: string }[] = [];

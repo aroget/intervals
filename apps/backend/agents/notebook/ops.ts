@@ -10,6 +10,8 @@ export interface OpsContext {
   actor: Actor;
   athleteMessages: string[];
   evidenceMinSeverity: number;
+  /** Extractor retries: created_at of the first athlete message of the unextracted window. */
+  extractionWindowStart?: string | null;
 }
 
 export type PlannedChange =
@@ -77,7 +79,7 @@ const GENERIC = new Set(
     .split(" "),
 );
 const GENERIC_MORE = new Set(
-  ("after before since during still when while lower upper long short easy hard moderate tempo interval intervals mild slight slightly minor severe bit little really muscle tendon issue issues problem niggle strain tight stiff " +
+  ("downhill uphill marathon race track climb trail road treadmill hill hills after before since during still when while lower upper long short easy hard moderate tempo interval intervals mild slight slightly minor severe bit little really muscle tendon issue issues problem niggle strain tight stiff " +
     "monday tuesday wednesday thursday friday saturday sunday montag dienstag mittwoch donnerstag freitag samstag sonntag nach seit noch leicht etwas muskel sehnen").split(" "),
 );
 for (const w of GENERIC_MORE) GENERIC.add(w);
@@ -184,13 +186,19 @@ export function planNotebookOps(
         return;
       }
       const text = normText(withSeverity.summary);
-      // A retried extraction re-adds the same fact reworded: same extractor source message + kind/subtype/sport + a shared identity word.
-      // (extractor.ts stamps every add of a batch with the batch's last athlete message time, hence the subject check.)
+      // A retried extraction re-adds the same fact reworded: an extractor item of the same thread written from this unextracted window,
+      // same kind/subtype/sport, and the same SUBJECT (identity words overlap and one set contains the other). When unsure, insert.
+      const winStart = ctx.extractionWindowStart ? Date.parse(ctx.extractionWindowStart) : NaN;
+      const sameSubject = (a: string, b: string) => {
+        const x = identityWords(a), y = identityWords(b);
+        const inter = [...x].filter((w) => y.has(w)).length;
+        return inter > 0 && (inter === x.size || inter === y.size);
+      };
       const sameSource = (e: NotebookItem) =>
-        withSeverity.source === "extractor" && e.source === "extractor" && !!withSeverity.sourceThreadId && e.sourceThreadId === withSeverity.sourceThreadId &&
-        !!withSeverity.sourceMessageAt && !!e.sourceMessageAt && Date.parse(e.sourceMessageAt) === Date.parse(withSeverity.sourceMessageAt) &&
+        !Number.isNaN(winStart) && withSeverity.source === "extractor" && e.source === "extractor" && !!withSeverity.sourceThreadId && e.sourceThreadId === withSeverity.sourceThreadId &&
+        !!e.sourceMessageAt && Date.parse(e.sourceMessageAt) >= winStart &&
         e.kind === withSeverity.kind && (e.subtype ?? null) === (withSeverity.subtype ?? null) && (e.sport ?? null) === (withSeverity.sport ?? null) &&
-        [...identityWords(withSeverity.summary)].some((w) => identityWords(e.summary).has(w));
+        sameSubject(withSeverity.summary, e.summary);
       const dupExisting = [...working.values()].find(
         (e) => e.status === "active" && ((e.kind === withSeverity.kind && normText(e.summary) === text && overlaps(e.startsOn, e.endsOn, withSeverity.startsOn, withSeverity.endsOn)) || sameSource(e)),
       );

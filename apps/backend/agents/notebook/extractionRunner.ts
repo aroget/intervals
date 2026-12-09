@@ -8,7 +8,7 @@ import { db } from "../../db/client.js";
 import { loadProfile } from "../../db/loaders.js";
 import { structured } from "../llm/adapter.js";
 import { extractOps, type ExtractorLlm, type ExtractorMessage } from "./extractor.js";
-import { watermarkAfter } from "./extractionPolicy.js";
+import { advanceSeqAfter } from "./extractionPolicy.js";
 import { applyNotebookOps, loadNotebook } from "./store.js";
 
 const LEASE_MS = 5 * 60_000;
@@ -71,7 +71,7 @@ export async function runExtractionForThread(
       deps.llm ?? defaultLlm,
     );
     if (ops.length) {
-      const r = await applyNotebookOps(athleteId, ops, { actor: "llm", athleteMessages });
+      const r = await applyNotebookOps(athleteId, ops, { actor: "llm", athleteMessages, extractionWindowStart: String((rows.find((r) => r.role === "user") ?? rows[0]).created_at) });
       applied = r.applied.length;
       failed = r.failed.length;
       console.log(`[extract] thread ${threadId.slice(0, 8)}: ${applied} applied, ${r.rejected.length} rejected, ${failed} failed`);
@@ -80,14 +80,13 @@ export async function runExtractionForThread(
     threw = true;
     console.warn(`[extract] thread ${threadId.slice(0, 8)} failed — ${safeError(e)}`);
   }
-  const decision = watermarkAfter({ applied, failed, oldestMessageAt: String(rows[0].created_at), now, threw });
-  if (decision === "hold") {
+  const advanceTo = advanceSeqAfter({ rows: rows.map((r) => ({ seq: Number(r.seq), createdAt: String(r.created_at) })), failed, threw, now });
+  if (advanceTo === null) {
     await db.from("chat_threads").update({ extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
     return { status: "failed", applied };
   }
-  if (threw || failed) console.warn(`[extract] thread ${threadId.slice(0, 8)}: advancing past ${rows.length} message(s) with ${failed} failed op(s)${threw ? " after an error" : ""}`);
-  const lastSeq = Number(rows[rows.length - 1].seq);
-  const { error: advanceErr } = await db.from("chat_threads").update({ extracted_seq: lastSeq, extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
+  if (threw || failed) console.warn(`[extract] thread ${threadId.slice(0, 8)}: giving up on old messages up to seq ${advanceTo} with ${failed} failed op(s)${threw ? " after an error" : ""}`);
+  const { error: advanceErr } = await db.from("chat_threads").update({ extracted_seq: advanceTo, extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
   if (advanceErr) {
     await db.from("chat_threads").update({ extraction_lease_until: null }).eq("id", threadId).eq("extracted_seq", from);
     console.warn(`[extract] thread ${threadId.slice(0, 8)}: watermark not advanced`);
