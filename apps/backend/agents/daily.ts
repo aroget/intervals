@@ -14,7 +14,7 @@
  *         compliance-flag columns), goal_milestones.status (sole writer —
  *         blockSummary.ts owns .checkpoints, see its header), agent_memories.
  */
-import { todayFor } from "../utils/dates.js";
+import { addDays, todayFor } from "../utils/dates.js";
 import { buildAthleteContext } from "./planning/athleteContext.js";
 import "dotenv/config";
 import { db } from "../db/client.js";
@@ -178,9 +178,7 @@ export async function runDailyAnalysis(
   }
 
   // ── Yesterday's activity (for recovery context) ───────────────────────────
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().slice(0, 10);
+  const yesterdayStr = addDays(today, -1);
 
   const yesterdayActivityForRecovery =
     activities.find((a) => a.activityDate === yesterdayStr) ?? null;
@@ -608,9 +606,7 @@ export async function replanWeekWorkouts(
   const startDate = fromDate ?? todayFor(profile.timezone ?? "UTC", new Date());
   const dates: string[] = [];
   for (let i = 0; i < days; i++) {
-    const d = new Date(startDate);
-    d.setDate(d.getDate() + i);
-    dates.push(d.toISOString().slice(0, 10));
+    dates.push(addDays(startDate, i));
   }
   const latestAnalysis = recentAnalyses[0] ?? null;
 
