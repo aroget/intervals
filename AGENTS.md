@@ -20,6 +20,7 @@ Single-athlete AI endurance-coaching app: Intervals.icu data → Supabase → Ho
 
 ## Database
 - Migrations are plain SQL in `apps/backend/db/migrations/`, run **manually by the owner** in the Supabase SQL editor (`BEGIN; … COMMIT;`, `IF NOT EXISTS`, a `-- DOWN:` comment). Agents never run them and never write to the live DB unless asked. Tell the owner which migration a change needs; code that writes new columns fails until it is applied.
+- **Every new table needs `ALTER TABLE … ENABLE ROW LEVEL SECURITY;` in its migration** (no policies: the backend uses the service key, which bypasses RLS). Without it the Supabase advisor flags the table as publicly readable. `enable_rls.sql` turned it on for all existing tables.
 - `schema.sql` only has the base DDL; later columns live in migrations (and `activity_intervals`, `goal_milestones` have no DDL in the repo).
 - PostgREST returns at most 1000 rows by default: use `count` queries or `.range()` when counting.
 - A Supabase insert/update error is returned, not thrown. Check `{ error }`; `applyNotebookOps` returns `{ applied, rejected, failed }` instead of throwing.
