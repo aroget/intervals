@@ -29,7 +29,8 @@
       "unverified": "An activity was found, but it could not be confirmed as this session. Tap \"I did something else\" and pick the activity to confirm it was this session.",
       "pick": "Which activity was it?",
       "saved": "Thanks, noted.",
-      "error": "That didn't work. Please try again."
+      "error": "That didn't work. Please try again.",
+      "warning": "Your reason was saved, but the illness note could not be added. Please add it on the notebook page."
     },
     "review": {
       "title": "Last week",

@@ -286,6 +286,7 @@ function MissedSessions() {
   const [picking, setPicking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [warned, setWarned] = useState(false);
 
   async function send(date: string, reason: string, activityId?: string) {
     setBusy(true);
@@ -297,6 +298,8 @@ function MissedSessions() {
         body: JSON.stringify({ date, reason, activityId }),
       });
       if (!res.ok) throw new Error("request failed");
+      const body = (await res.json().catch(() => null)) as { warning?: string } | null;
+      setWarned(!!body?.warning);
       setPicking(null);
       await mutate();
     } catch {
@@ -307,7 +310,7 @@ function MissedSessions() {
   }
 
   const days = Array.isArray(data?.days) ? data.days : [];
-  if (days.length === 0) return null;
+  if (days.length === 0 && !warned) return null;
 
   return (
     <div className="rounded-2xl border border-border bg-bg-card p-4 sm:p-6 space-y-4 shadow-sm">
@@ -318,6 +321,7 @@ function MissedSessions() {
         <p className="text-sm text-muted">{t("subtitle")}</p>
       </div>
       {failed && <p className="text-sm text-orange">{t("error")}</p>}
+      {warned && <p className="text-sm text-orange">{t("warning")}</p>}
       {days.map((d) => {
         const label = new Date(`${d.date}T00:00:00Z`).toLocaleDateString(
           undefined,
