@@ -27,7 +27,7 @@ export function stopNotice(result: OpsResult | null, replace: StopReplace = "non
   const NOW_REST = ": today's workout is now rest, and until then any plan will be easy at most.";
   if (replace === "replaced") return `${BASE}${PAUSED}${NOW_REST}${END}`;
   if (replace === "replaced_sync_pending") return `${BASE}${PAUSED}${NOW_REST} Your Intervals calendar will update at the next sync.${END}`;
-  if (replace === "done_already") return `${BASE}${PAUSED} (any new plan will be easy at most). Today's session was already done, so I did not change it.${END}`;
+  if (replace === "done_already") return `${BASE}${PAUSED} (any new plan will be easy at most). The workout planned for today was already done, so I did not change it.${END}`;
   if (replace === "failed") return `${BASE}${PAUSED} (any new plan will be easy at most), but I could not change today's workout: please do not do it.${END}`;
   return SYMPTOM_NOTICE;
 }

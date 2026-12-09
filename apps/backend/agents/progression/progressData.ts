@@ -340,7 +340,7 @@ export async function loadProgressInputs(athleteId: string, asOf: string, opts: 
           reason: r.reason,
         });
       }
-      out.ladder = computeLadder(keys, { interrupted: interrupted(bundle.items, asOf, { windowDays: INTERRUPTION_DAYS, painStopSeverity }), ftpDiverged });
+      out.ladder = computeLadder(keys, { interrupted: interrupted(bundle.items, asOf, { windowDays: INTERRUPTION_DAYS, painStopSeverity }), ftpDiverged, asOf });
     } catch (e) {
       console.warn("[progress] ladder failed:", errClass(e));
     }

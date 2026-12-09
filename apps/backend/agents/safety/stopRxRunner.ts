@@ -5,17 +5,17 @@ import { prescriptionDeps, reconcileDeps } from "../prescriptions/prescriptionDe
 import { savePrescription } from "../prescriptions/save.js";
 import { reconcileCommitted } from "../prescriptions/reconcile.js";
 import { db } from "../../db/client.js";
-import { planStopReplacement, STOP_REASON } from "./stopRx.js";
+import { planStopReplacement, sessionDoneToday, STOP_REASON } from "./stopRx.js";
 import type { StopReplace } from "./stopNotice.js";
 
 const RECONCILE_WAIT_MS = 5_000;
 
 /** A stop must fail towards safety: on a lookup error treat the day as not done (and replace). */
-async function hasActivityOn(athleteId: string, today: string): Promise<boolean> {
+async function doneToday(athleteId: string, today: string, rxSport: string | null): Promise<boolean> {
   try {
-    const { count, error } = await db.from("activities").select("id", { count: "exact", head: true }).eq("athlete_id", athleteId).eq("activity_date", today);
+    const { data, error } = await db.from("activities").select("sport").eq("athlete_id", athleteId).eq("activity_date", today);
     if (error) throw new Error("lookup");
-    return (count ?? 0) > 0;
+    return sessionDoneToday(rxSport, ((data ?? []) as { sport: string | null }[]).map((a) => a.sport));
   } catch (e) {
     console.warn("[chat] stop done-today lookup failed:", e instanceof Error ? e.name : "error");
     return false;
@@ -27,9 +27,9 @@ export async function replaceTodayForStop(athleteId: string, today: string): Pro
     const deps = prescriptionDeps();
     const row = await deps.loadRow(athleteId, today);
     if (!row || row.intensity === null || row.intensity === "rest") return "none";
-    const doneToday = await hasActivityOn(athleteId, today);
-    const content = planStopReplacement(row, new Date().toISOString(), doneToday);
-    if (!content) return doneToday ? "done_already" : "none";
+    const done = await doneToday(athleteId, today, row.sport);
+    const content = planStopReplacement(row, new Date().toISOString(), done);
+    if (!content) return done ? "done_already" : "none";
     const saved = await savePrescription(deps, athleteId, today, content, { intent: "safety", source: "safety_stop", adaptedReason: STOP_REASON });
     if (saved.result === "skipped") return "failed";
     if (!saved.syncPending) return "replaced";

@@ -1,11 +1,21 @@
 import { describe, it, expect } from "vitest";
 import { explainTrace, type DecisionTrace } from "../prescriptions/trace.js";
-import { planStopReplacement, STOP_REASON } from "./stopRx.js";
+import { planStopReplacement, sessionDoneToday, STOP_REASON } from "./stopRx.js";
 import { planDailyWrite, type ExistingRx } from "../prescriptions/decide.js";
 import { constraintsFromReadiness, violations } from "../prescriptions/constraints.js";
 import { safeFallbackPrescription } from "../prescriptions/fallback.js";
 
 const row = (o: Partial<ExistingRx> = {}): ExistingRx => ({ committedAt: null, athleteConfirmedAt: null, providerEventId: null, sport: "bike", durationMin: 60, intensity: "hard", ...o });
+
+describe("sessionDoneToday", () => {
+  it("is done only for the same canonical sport", () => {
+    expect(sessionDoneToday("bike", ["Ride"])).toBe(true);
+    expect(sessionDoneToday("bike", ["Run"])).toBe(false);
+    expect(sessionDoneToday(null, ["Ride"])).toBe(false);
+    expect(sessionDoneToday("bike", [])).toBe(false);
+    expect(sessionDoneToday("bike", [null])).toBe(false);
+  });
+});
 
 describe("planStopReplacement", () => {
   it("replaces any non-rest session today with rest, pushed or not", () => {
