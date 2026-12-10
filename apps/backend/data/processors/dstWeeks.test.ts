@@ -34,12 +34,11 @@ describe("weekly decoupling Monday grouping across DST changes", () => {
       pt("2026-03-08"), pt("2026-11-01"),
     ]);
     expect(r.map((w) => [w.weekStartDate, w.sessionCount])).toEqual([
-      ["2026-03-23", 2],
       ["2026-03-02", 1],
-    ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))).concat([
+      ["2026-03-23", 2],
       ["2026-03-30", 1],
       ["2026-10-19", 1],
       ["2026-10-26", 2],
-    ] as any).sort((a: any, b: any) => a[0].localeCompare(b[0])));
+    ]);
   });
 });
