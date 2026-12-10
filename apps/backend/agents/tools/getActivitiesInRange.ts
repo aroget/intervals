@@ -61,7 +61,7 @@ export const getActivitiesInRange: AgentTool<
     const spanDays = (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24);
     if (spanDays > MAX_RANGE_DAYS) {
       end = new Date(start);
-      end.setDate(end.getDate() + MAX_RANGE_DAYS);
+      end.setUTCDate(end.getUTCDate() + MAX_RANGE_DAYS);
       clamped = true;
     }
     const clampedEndDate = end.toISOString().slice(0, 10);
