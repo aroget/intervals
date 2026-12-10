@@ -335,7 +335,7 @@ function DayCard({
               {day.dayOfWeek}
             </p>
             <p className="text-lg sm:text-xl font-bold tabular-nums text-text">
-              {new Date(day.date).getDate()}
+              {Number(day.date.slice(8, 10))}
             </p>
           </div>
 
