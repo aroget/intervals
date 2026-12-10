@@ -35,7 +35,7 @@ export function calculateWeeklyCompliance(
 ): WeeklyComplianceReport {
   const weekStart = new Date(weekStartDate);
   const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 6);
+  weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
   const weekEndStr = weekEnd.toISOString().slice(0, 10);
 
   // Target TSS by week type
@@ -139,7 +139,7 @@ export function calculateBlockCompliance(
 
   for (let weekNum = 0; weekNum < 4; weekNum++) {
     const weekStart = new Date(blockStartDate);
-    weekStart.setDate(weekStart.getDate() + weekNum * 7);
+    weekStart.setUTCDate(weekStart.getUTCDate() + weekNum * 7);
     const weekStartStr = weekStart.toISOString().slice(0, 10);
 
     const report = calculateWeeklyCompliance(

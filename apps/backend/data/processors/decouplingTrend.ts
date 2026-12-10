@@ -63,9 +63,9 @@ export function calculateWeeklyDecoupling(
   points.forEach((p) => {
     const date = new Date(p.date);
     // Get Monday of that week
-    const dayOfWeek = date.getDay();
+    const dayOfWeek = date.getUTCDay();
     const monday = new Date(date);
-    monday.setDate(date.getDate() - ((dayOfWeek + 6) % 7));
+    monday.setUTCDate(date.getUTCDate() - ((dayOfWeek + 6) % 7));
     const weekKey = `${monday.toISOString().slice(0, 10)}_${p.sport}`;
 
     const existing = weeklyMap.get(weekKey) || { total: 0, count: 0 };

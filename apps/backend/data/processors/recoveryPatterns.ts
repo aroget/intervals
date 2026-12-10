@@ -32,7 +32,7 @@ export function analyzeHrvAfterKeyWorkouts(
   keySessions.forEach((session) => {
     const sessionDate = session.activityDate;
     const nextDay = new Date(sessionDate);
-    nextDay.setDate(nextDay.getDate() + 1);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
     const nextDayStr = nextDay.toISOString().slice(0, 10);
 
     const baselineLog = wellness.find((w) => w.logDate === sessionDate);
@@ -79,7 +79,7 @@ export function analyzeRecoveryDaysNeeded(
     if (a.tss == null) return;
     const date = new Date(a.activityDate);
     const weekStart = new Date(date);
-    weekStart.setDate(date.getDate() - date.getDay());
+    weekStart.setUTCDate(date.getUTCDate() - date.getUTCDay());
     const weekKey = weekStart.toISOString().slice(0, 10);
     weekMap.set(weekKey, (weekMap.get(weekKey) ?? 0) + a.tss);
   });
@@ -97,7 +97,7 @@ export function analyzeRecoveryDaysNeeded(
     // Count days until HRV returns to baseline
     const weekStartDate = new Date(weekStart);
     const weekEndDate = new Date(weekStartDate);
-    weekEndDate.setDate(weekStartDate.getDate() + 6);
+    weekEndDate.setUTCDate(weekStartDate.getUTCDate() + 6);
 
     const weekBaseline =
       wellness
@@ -121,7 +121,7 @@ export function analyzeRecoveryDaysNeeded(
     let daysToRecover = 0;
     for (let i = 1; i <= 7; i++) {
       const checkDate = new Date(weekEndDate);
-      checkDate.setDate(checkDate.getDate() + i);
+      checkDate.setUTCDate(checkDate.getUTCDate() + i);
       const checkLog = wellness.find(
         (w) => w.logDate === checkDate.toISOString().slice(0, 10),
       );

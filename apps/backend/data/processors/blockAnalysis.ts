@@ -111,10 +111,10 @@ export async function getBlockAnalysis(
   );
   const currentBlockNumber = Math.floor(daysSinceStart / 28);
   const currentBlockStart = new Date(cycleStart);
-  currentBlockStart.setDate(cycleStart.getDate() + currentBlockNumber * 28);
+  currentBlockStart.setUTCDate(cycleStart.getUTCDate() + currentBlockNumber * 28);
 
   const blockEndDate = new Date(currentBlockStart);
-  blockEndDate.setDate(currentBlockStart.getDate() + 27);
+  blockEndDate.setUTCDate(currentBlockStart.getUTCDate() + 27);
 
   const blockStartStr = currentBlockStart.toISOString().slice(0, 10);
   const blockEndStr = blockEndDate.toISOString().slice(0, 10);
@@ -159,16 +159,16 @@ export async function getBlockAnalysis(
     const weeks = [];
     for (let weekNum = 0; weekNum < 4; weekNum++) {
       const weekStart = new Date(currentBlockStart);
-      weekStart.setDate(currentBlockStart.getDate() + weekNum * 7);
+      weekStart.setUTCDate(currentBlockStart.getUTCDate() + weekNum * 7);
       const weekEnd = new Date(weekStart);
-      weekEnd.setDate(weekStart.getDate() + 6);
+      weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
       const weekStartStr = weekStart.toISOString().slice(0, 10);
       const weekEndStr = weekEnd.toISOString().slice(0, 10);
 
       const days = [];
       for (let d = 0; d < 7; d++) {
         const dayDate = new Date(weekStart);
-        dayDate.setDate(weekStart.getDate() + d);
+        dayDate.setUTCDate(weekStart.getUTCDate() + d);
         const dateStr = dayDate.toISOString().slice(0, 10);
 
         const workoutRow = workouts.find((w) => w.workoutDate === dateStr);

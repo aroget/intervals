@@ -64,10 +64,10 @@ export function analyzeFitnessTrajectory(
 
   for (let weekNum = 0; weekNum < 4; weekNum++) {
     const weekStart = new Date(blockStart);
-    weekStart.setDate(blockStart.getDate() + weekNum * 7);
+    weekStart.setUTCDate(blockStart.getUTCDate() + weekNum * 7);
 
     const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekStart.getDate() + 6);
+    weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
     const weekEndStr = weekEnd.toISOString().slice(0, 10);
 
     const weekActivities = activities.filter(
