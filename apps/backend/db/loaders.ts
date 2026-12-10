@@ -97,7 +97,7 @@ export async function loadWellness(
   asOf?: string,
 ): Promise<WellnessLog[]> {
   const since = asOf ? new Date(asOf) : new Date();
-  since.setDate(since.getDate() - daysBack);
+  since.setUTCDate(since.getUTCDate() - daysBack);
   const { data } = await db
     .from("wellness_logs")
     .select("*")
@@ -117,7 +117,7 @@ export async function loadActivities(
   asOf?: string,
 ): Promise<Activity[]> {
   const since = asOf ? new Date(asOf) : new Date();
-  since.setDate(since.getDate() - daysBack);
+  since.setUTCDate(since.getUTCDate() - daysBack);
   const { data } = await db
     .from("activities")
     .select("*")
@@ -151,7 +151,7 @@ export async function loadPrescribedWorkouts(
     query = query.gte("workout_date", from);
   } else if (daysBack != null) {
     const since = asOf ? new Date(asOf) : new Date();
-    since.setDate(since.getDate() - daysBack);
+    since.setUTCDate(since.getUTCDate() - daysBack);
     query = query.gte("workout_date", since.toISOString().slice(0, 10));
   }
   if (to) query = query.lte("workout_date", to);

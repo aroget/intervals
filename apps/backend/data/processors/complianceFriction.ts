@@ -175,7 +175,7 @@ export function detectDayShifting(
     for (let offset = -2; offset <= 2; offset++) {
       if (offset === 0) continue;
       const checkDate = new Date(pDate);
-      checkDate.setDate(pDate.getDate() + offset);
+      checkDate.setUTCDate(pDate.getUTCDate() + offset);
       const shiftedMatch = completed.find(
         (a) => a.activityDate === checkDate.toISOString().slice(0, 10),
       );

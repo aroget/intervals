@@ -281,7 +281,7 @@ async function buildUnreflectedSessionContext(
 ): Promise<string> {
   try {
     const since = new Date();
-    since.setDate(since.getDate() - 6);
+    since.setUTCDate(since.getUTCDate() - 6);
     const sinceStr = since.toISOString().slice(0, 10);
 
     const [activities, prescriptions] = await Promise.all([

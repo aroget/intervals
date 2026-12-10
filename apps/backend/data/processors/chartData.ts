@@ -27,7 +27,7 @@ export async function getRecoveryReadinessChart(
   }>
 > {
   const since = new Date();
-  since.setDate(since.getDate() - days);
+  since.setUTCDate(since.getUTCDate() - days);
   const sinceStr = since.toISOString().slice(0, 10);
 
   // Get daily analyses for readiness scores
@@ -66,7 +66,7 @@ export async function getRecoveryReadinessChart(
   const series = [];
   for (let i = 0; i < days; i++) {
     const d = new Date();
-    d.setDate(d.getDate() - (days - 1 - i));
+    d.setUTCDate(d.getUTCDate() - (days - 1 - i));
     const dateStr = d.toISOString().slice(0, 10);
 
     series.push({
@@ -117,7 +117,7 @@ export async function getTrainingStressBalance(
   const series = [];
   for (let i = 0; i < days; i++) {
     const d = new Date();
-    d.setDate(d.getDate() - (days - 1 - i));
+    d.setUTCDate(d.getUTCDate() - (days - 1 - i));
     const dateStr = d.toISOString().slice(0, 10);
 
     const atl = atlMap.get(dateStr) ?? null;
@@ -162,13 +162,13 @@ export async function getTrainingLoadHistory(
 
   activities.forEach((a) => {
     const activityDate = new Date(a.activityDate);
-    const dayOfWeek = activityDate.getDay();
+    const dayOfWeek = activityDate.getUTCDay();
     const weekStart = new Date(activityDate);
-    weekStart.setDate(activityDate.getDate() - dayOfWeek);
+    weekStart.setUTCDate(activityDate.getUTCDate() - dayOfWeek);
     const weekStartStr = weekStart.toISOString().slice(0, 10);
 
     const weekEnd = new Date(weekStart);
-    weekEnd.setDate(weekStart.getDate() + 6);
+    weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
     const weekEndStr = weekEnd.toISOString().slice(0, 10);
 
     const existing = weekMap.get(weekStartStr) ?? {
@@ -231,7 +231,7 @@ export async function getReadinessPerformanceChart(
 
   // Get readiness scores
   const since = new Date();
-  since.setDate(since.getDate() - days);
+  since.setUTCDate(since.getUTCDate() - days);
   const sinceStr = since.toISOString().slice(0, 10);
 
   const analyses = await loadDailyAnalyses(athleteId, {

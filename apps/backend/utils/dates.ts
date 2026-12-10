@@ -15,7 +15,7 @@ export function formatDate(date: Date): string {
  */
 export function getDaysAgo(days: number): string {
   const date = new Date();
-  date.setDate(date.getDate() - days);
+  date.setUTCDate(date.getUTCDate() - days);
   return formatDate(date);
 }
 
@@ -24,7 +24,7 @@ export function getDaysAgo(days: number): string {
  */
 export function getDaysFromNow(days: number): string {
   const date = new Date();
-  date.setDate(date.getDate() + days);
+  date.setUTCDate(date.getUTCDate() + days);
   return formatDate(date);
 }
 

@@ -51,7 +51,7 @@ function WorkoutCard({ w }: { w: UpcomingWorkout }) {
   const isToday = w.workout_date === new Date().toISOString().slice(0, 10);
   const isTomorrow = (() => {
     const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     return w.workout_date === tomorrow.toISOString().slice(0, 10);
   })();
 

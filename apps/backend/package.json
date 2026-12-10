@@ -10,7 +10,7 @@
     "eval:extractor": "tsx scripts/evalExtractor.ts",
     "seed:notebook-from-notes": "tsx scripts/proposeNotebookFromNotes.ts",
     "check:extraction-lease": "tsx scripts/checkExtractionLease.ts",
-    "test:tz": "TZ=America/Los_Angeles vitest run data/processors/cycleTracker.test.ts agents/review/weeksToReview.test.ts data/processors/wellnessWeek.test.ts",
+    "test:tz": "TZ=America/Los_Angeles vitest run utils/dates.test.ts data/processors/dstWeeks.test.ts data/processors/cycleTracker.test.ts agents/review/weeksToReview.test.ts data/processors/wellnessWeek.test.ts",
     "morningsync": "pnpm daily-cycle",
     "week-review": "tsx scripts/weekReview.ts",
     "daily-cycle": "tsx agents/dailyCycle.ts",

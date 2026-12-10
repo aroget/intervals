@@ -23,7 +23,7 @@ import { todayFor } from "../../utils/dates.js";
 
 function toIso(daysAgo: number): string {
   const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
+  d.setUTCDate(d.getUTCDate() - daysAgo);
   return d.toISOString().slice(0, 10);
 }
 

@@ -34,7 +34,7 @@ export const getDailyAnalyses: AgentTool<
   },
   async execute({ athleteId, days = 14 }) {
     const since = new Date();
-    since.setDate(since.getDate() - Math.min(days, 60));
+    since.setUTCDate(since.getUTCDate() - Math.min(days, 60));
 
     const rows = await loadDailyAnalyses(athleteId, {
       from: since.toISOString().slice(0, 10),
